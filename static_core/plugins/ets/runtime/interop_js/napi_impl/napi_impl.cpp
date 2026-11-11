@@ -179,6 +179,15 @@ napi_notify_arkts_sta_background_gc([[maybe_unused]] bool gcStarted)
 // NOLINTEND(readability-identifier-naming)
 #endif  // PANDA_TARGET_OHOS
 
+#ifdef PANDA_TARGET_OHOS
+// NOLINTBEGIN(readability-identifier-naming)
+napi_status __attribute__((weak)) napi_register_arkts_sta_idle_observer(void (*)(bool, int64_t, int64_t))
+{
+    return napi_generic_failure;
+}
+// NOLINTEND(readability-identifier-naming)
+#endif  // PANDA_TARGET_OHOS
+
 namespace ark::ets::interop::js {
 
 static NapiImpl gNapiImpl;

@@ -118,6 +118,7 @@ static void AppStateCallback(int state, int64_t timeStamp)
             break;
         case AppState::State::BACKGROUND: {
             LOG(INFO, RUNTIME) << "Application switched to background";
+            etsVm->NotifyBackgroundState(true);
             auto prevState = prevAppState.GetState();
             if (prevState.has_value() && prevState.value() != AppState::State::BACKGROUND) {
                 // On the background switch,
@@ -144,6 +145,7 @@ static void AppStateCallback(int state, int64_t timeStamp)
             break;
         case AppState::State::FOREGROUND:
             LOG(INFO, RUNTIME) << "Application switched to foreground";
+            etsVm->NotifyBackgroundState(false);
             break;
         default:
             LOG(ERROR, RUNTIME) << "Unsupported application state: " << state;

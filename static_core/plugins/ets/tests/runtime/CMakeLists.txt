@@ -192,6 +192,17 @@ panda_ets_add_gtest(
 
 panda_ets_add_gtest(
     NO_CORES
+    NAME idle_gc_test
+    SOURCES idle_gc_test.cpp
+    LIBRARIES arkruntime
+    INCLUDE_DIRS ${PANDA_ETS_PLUGIN_SOURCE}/runtime
+    SANITIZERS ${PANDA_SANITIZERS_LIST}
+    PANDA_STD_LIB "${PANDA_BINARY_ROOT}/plugins/ets/etsstdlib.abc"
+    DEPS_TARGETS etsstdlib
+)
+
+panda_ets_add_gtest(
+    NO_CORES
     NAME vreg_conversion_runtime_test
     SOURCES vreg_conversion_test.cpp
     LIBRARIES arkbase arkfile arkruntime

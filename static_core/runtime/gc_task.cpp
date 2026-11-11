@@ -46,6 +46,12 @@ std::ostream &operator<<(std::ostream &os, const GCTaskCause &cause)
         case GCTaskCause::INVALID_CAUSE:
             os << "Invalid";
             break;
+        case GCTaskCause::IDLE_CAUSE:
+            os << "Idle";
+            break;
+        case GCTaskCause::IDLE_YOUNG_CAUSE:
+            os << "IdleYoung";
+            break;
         case GCTaskCause::PYGOTE_FORK_CAUSE:
             os << "PygoteFork";
             break;
