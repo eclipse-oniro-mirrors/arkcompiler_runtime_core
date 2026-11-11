@@ -63,9 +63,14 @@ class RunnerDeclgenParser(RunnerJS):
         return Path("/tmp") / "declgenparser"
 
     def get_test_directories(self) -> List[TestDirectory]:
+        # Inputs keep the legacy `.ets` suffix, while the generated `.d.ats`
+        # declaration goldens use the new suffix; es2panda accepts both, so the
+        # corpus is discovered under either extension. The `--extension` flag
+        # only accepts `ets`, which covers `.ats` files as well.
         flags = ["--extension=ats"]
-        return [TestDirectory(path.join(self.test_root, test_dir), "ets", flags)
-                for test_dir in self.TEST_DIRS]
+        return [TestDirectory(path.join(self.test_root, test_dir), ext, flags)
+                for test_dir in self.TEST_DIRS
+                for ext in ("ets", "ats")]
 
     def create_test(self, test_file: str, flags: List[str], is_ignored: bool) -> TestDeclgenParser:
         test = TestDeclgenParser(self.test_env, test_file, flags, get_test_id(test_file, self.test_root))

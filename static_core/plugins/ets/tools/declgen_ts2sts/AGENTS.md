@@ -6,11 +6,11 @@
 
 ## 1. Project Overview
 
-`declgen_ts2sts` is a tool that converts TypeScript source code into ArkTS `.d.ets` declaration files.
+`declgen_ts2sts` is a tool that converts TypeScript source code into ArkTS `.d.ats` declaration files.
 
 It:
 
-- generates `.d.ets` based on cookbook rules,
+- generates `.d.ats` based on cookbook rules,
 - autofixes a subset of incompatible TS patterns,
 - emits JSON-formatted diagnostics for code that cannot be autofixed (not implemented yet).
 

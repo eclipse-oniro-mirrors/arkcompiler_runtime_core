@@ -115,7 +115,7 @@ export class CookbookLoader {
     const expectedOutput =
       suite === 'package_source'
         ? path.join(detsDir, name)
-        : path.join(detsDir, `${name}${Extension.DETS}`);
+        : path.join(detsDir, `${name}${Extension.DATS}`);
 
     // Build input files
     let inputFiles: string[];

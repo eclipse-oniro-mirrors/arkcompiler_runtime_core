@@ -33,11 +33,11 @@ import { SilentLogger } from '../../src/logger/SilentLogger';
  *   - On the second run, B's own text is unchanged, so B enters the affected
  *     set only via the reverse-import closure.
  *   - SemanticFixStage / OverrideFixStage must still run on B and synthesize
- *     the missing override `foo(): void;` in B.d.ets.
+ *     the missing override `foo(): void;` in B.d.ats.
  *
  * The pre-fix bug: AffectedAnalysisStage narrowed B out before SemanticFix
  * (because B's own stage outputs hadn't changed), so the synthesized member
- * never made it into B.d.ets.
+ * never made it into B.d.ats.
  */
 describe('incremental cross-read: abstract method override is synthesized after dep change', function () {
   this.timeout(60000);
@@ -82,7 +82,7 @@ describe('incremental cross-read: abstract method override is synthesized after 
     };
   }
 
-  it('B.d.ets gains the synthesized override on the second run when A becomes abstract', () => {
+  it('B.d.ats gains the synthesized override on the second run when A becomes abstract', () => {
     // v1: A.foo is concrete. B does not need to override anything.
     write(
       aFile,
@@ -99,11 +99,11 @@ describe('incremental cross-read: abstract method override is synthesized after 
     );
     runOnce();
 
-    const bDets = path.join(outDir, 'B.d.ets');
-    const bV1 = fs.readFileSync(bDets, 'utf8');
+    const bDats = path.join(outDir, 'B.d.ats');
+    const bV1 = fs.readFileSync(bDats, 'utf8');
     assert.ok(
       !/\bfoo\s*\(\s*\)\s*:\s*void/.test(bV1),
-      'sanity: v1 B.d.ets must not yet contain the synthesized override'
+      'sanity: v1 B.d.ats must not yet contain the synthesized override'
     );
 
     // v2: only A changes — foo becomes abstract. B.ts is untouched.
@@ -116,11 +116,11 @@ describe('incremental cross-read: abstract method override is synthesized after 
     );
     runOnce();
 
-    const bV2 = fs.readFileSync(bDets, 'utf8');
+    const bV2 = fs.readFileSync(bDats, 'utf8');
     assert.match(
       bV2,
       /foo\s*\(\s*\)\s*:\s*void/,
-      'after A becomes abstract, B.d.ets must include the synthesized `foo(): void` override'
+      'after A becomes abstract, B.d.ats must include the synthesized `foo(): void` override'
     );
   });
 });

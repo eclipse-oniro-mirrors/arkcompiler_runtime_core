@@ -240,7 +240,7 @@ describe('CacheStore', function () {
           contentHash: 'c1'
         });
         s1.recordEmittedArtifact('/abs/foo.ts', {
-          path: '/out/foo.d.ets',
+          path: '/out/foo.d.ats',
           sha256: 'deadbeef',
           mtime: 1234567,
           size: 42
@@ -251,7 +251,7 @@ describe('CacheStore', function () {
         const entry = s2.getFile('/abs/foo.ts');
         assert.ok(entry);
         assert.deepStrictEqual(entry!.emittedArtifact, {
-          path: '/out/foo.d.ets',
+          path: '/out/foo.d.ats',
           sha256: 'deadbeef',
           mtime: 1234567,
           size: 42
@@ -271,7 +271,7 @@ describe('CacheStore', function () {
           contentHash: ''
         });
         s1.recordEmittedArtifact('/abs/foo.ts', {
-          path: '/out/foo.d.ets',
+          path: '/out/foo.d.ats',
           sha256: 'aaaa',
           mtime: 1,
           size: 1
@@ -280,7 +280,7 @@ describe('CacheStore', function () {
 
         const s2 = cacheStore.open({ cacheDir: dir, globalKey: 'k1' });
         s2.recordEmittedArtifact('/abs/foo.ts', {
-          path: '/out/foo.d.ets',
+          path: '/out/foo.d.ats',
           sha256: 'bbbb',
           mtime: 2,
           size: 2
@@ -300,7 +300,7 @@ describe('CacheStore', function () {
       try {
         const s1 = cacheStore.open({ cacheDir: dir, globalKey: 'k1' });
         s1.recordEmittedArtifact('/abs/foo.ts', {
-          path: '/out/foo.d.ets',
+          path: '/out/foo.d.ats',
           sha256: 'cccc',
           mtime: 3,
           size: 3
@@ -326,7 +326,7 @@ describe('CacheStore', function () {
           contentHash: ''
         });
         s1.recordEmittedArtifact('/abs/foo.ts', {
-          path: '/out/foo.d.ets',
+          path: '/out/foo.d.ats',
           sha256: 'eeee',
           mtime: 4,
           size: 4
@@ -379,7 +379,7 @@ describe('CacheStore', function () {
           contentHash: 'c1'
         });
         s1.recordEmittedArtifact('/abs/foo.ts', {
-          path: '/out/foo.d.ets',
+          path: '/out/foo.d.ats',
           sha256: 'emit-sha-1',
           mtime: 1000,
           size: 24
@@ -402,7 +402,7 @@ describe('CacheStore', function () {
         assert.strictEqual(entry!.fileKey, 'fk2', 'meta from latest run should win');
         assert.deepStrictEqual(
           entry!.emittedArtifact,
-          { path: '/out/foo.d.ets', sha256: 'emit-sha-1', mtime: 1000, size: 24 },
+          { path: '/out/foo.d.ats', sha256: 'emit-sha-1', mtime: 1000, size: 24 },
           'emittedArtifact from Run 1 must survive a stage-artifact-only Run 2'
         );
       } finally {

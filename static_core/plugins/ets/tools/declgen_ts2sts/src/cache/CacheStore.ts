@@ -51,7 +51,7 @@ export interface FileMeta {
 export interface EmittedArtifactInfo {
   /** Absolute path the byte stream was written to. */
   path: string;
-  /** sha256 of the final written content (post `'use static'` prefix). */
+  /** sha256 of the final written content. */
   sha256: string;
   /** fs.Stats.mtimeMs at write time. */
   mtime: number;
@@ -305,7 +305,7 @@ function cloneEntry(e: ManifestFileEntry): ManifestFileEntry {
 function artifactExtension(stage: StageName): string {
   switch (stage) {
     case 'declaration':
-      return '.dets';
+      return '.dats';
     default:
       return '.txt';
   }

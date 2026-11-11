@@ -23,7 +23,7 @@ add_dependencies(ets_interop_js_tests declgen_ets2ts_test_diff declgen_ets2ts_te
 #   ${ROOT_DIR}/*.js
 #   ${ROOT_DIR}/*.expected
 # This function:
-#   1. Compiles 'ets' files with es2panda into 'abc' and decl 'ts':
+#   1. Compiles 'ats' files with es2panda into 'abc' and decl 'ts':
 #      ${ROOT_DIR}/*.ats -> ${BINARY_ROOT_DIR}/*.abc ${BINARY_ROOT_DIR}/*.ts
 #   2. Copies ${ROOT_DIR}/*.ts into ${BINARY_ROOT_DIR}/*.ts
 #   3. Compiles 'ts' project with tsc:
@@ -287,7 +287,7 @@ function(create_declgen_ets2ts_test TARGET)
     list(LENGTH DECL_FILES DECL_LEN)
     list(LENGTH ARG_DECLS_EXPECTED DECL_EXPECTED_LEN)
     if(NOT DECL_LEN EQUAL DECL_EXPECTED_LEN)
-        message(FATAL_ERROR "create_declgen_ets2ts_test: number of source ets files is not equal to number of expected declarations")
+        message(FATAL_ERROR "create_declgen_ets2ts_test: number of source ats files is not equal to number of expected declarations")
     endif()
     math(EXPR DECL_LEN "${DECL_LEN} - 1")
     foreach(IDX RANGE ${DECL_LEN})

@@ -19,7 +19,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
 import { describe, it } from 'mocha';
-import { VirtualFileHost, normalizePath, INTERNAL_PREFIX } from '../../src/compiler/VirtualFileHost';
+import { VirtualFileHost, normalizePath, convertToDatsFileName, INTERNAL_PREFIX } from '../../src/compiler/VirtualFileHost';
 
 function createVirtualHost(): VirtualFileHost {
   return new VirtualFileHost({
@@ -105,6 +105,17 @@ describe('VirtualFileHost', () => {
     const virtualHost = createVirtualHost();
     const input = 'hash-input';
     assert.strictEqual(virtualHost.createHash(input), ts.sys.createHash!(input));
+  });
+});
+
+describe('convertToDatsFileName', () => {
+  it('should map every supported input extension to the .d.ats output suffix', () => {
+    assert.strictEqual(convertToDatsFileName('/pkg/src/main.ts'), '/pkg/src/main.d.ats');
+    assert.strictEqual(convertToDatsFileName('/pkg/sdk/pack.d.ts'), '/pkg/sdk/pack.d.ats');
+    assert.strictEqual(convertToDatsFileName('/pkg/src/main.ets'), '/pkg/src/main.d.ats');
+    assert.strictEqual(convertToDatsFileName('/pkg/sdk/pack.d.ets'), '/pkg/sdk/pack.d.ats');
+    // Already-emitted declaration names are returned unchanged.
+    assert.strictEqual(convertToDatsFileName('/pkg/sdk/pack.d.ats'), '/pkg/sdk/pack.d.ats');
   });
 });
 

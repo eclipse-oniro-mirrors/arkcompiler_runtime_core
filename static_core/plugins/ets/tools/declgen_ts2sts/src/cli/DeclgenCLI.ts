@@ -98,7 +98,7 @@ export class DeclgenCLI extends CLI<DeclgenCLIOptions> {
     cliParser.option('--no-cache', 'Disable cache use for this run (equivalent to DECLGEN_NO_CACHE=1).');
     cliParser.option(
       '--no-verify-outputs',
-      'Skip verifying previously-emitted .d.ets files still exist on disk. Speeds up startup at the cost of not detecting externally deleted/modified outputs.'
+      'Skip verifying previously-emitted .d.ats files still exist on disk. Speeds up startup at the cost of not detecting externally deleted/modified outputs.'
     );
 
     return cliParser;

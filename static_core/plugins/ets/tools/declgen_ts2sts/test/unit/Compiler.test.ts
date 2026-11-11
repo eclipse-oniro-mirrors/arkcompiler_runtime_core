@@ -241,7 +241,7 @@ describe('Compiler', function () {
 			const calls: Array<{ absSrc: string; path: string; finalContent: string }> = [];
 			compiler.emit(
 				() => {
-					return { artifactPath: '/virtual/foo.d.ets', finalContent: '<<final>>' };
+					return { artifactPath: '/virtual/foo.d.ats', finalContent: '<<final>>' };
 				},
 				(absSrc, info) => {
 					calls.push({ absSrc, ...info });
@@ -250,7 +250,7 @@ describe('Compiler', function () {
 
 			assert.strictEqual(calls.length, 1);
 			assert.strictEqual(calls[0].absSrc, entryFile);
-			assert.strictEqual(calls[0].path, '/virtual/foo.d.ets');
+			assert.strictEqual(calls[0].path, '/virtual/foo.d.ats');
 			assert.strictEqual(calls[0].finalContent, '<<final>>');
 
 			fs.rmSync(tempDir, { recursive: true, force: true });
