@@ -639,10 +639,10 @@ void BasicBlock::RemoveEmptyBlock(bool irrLoop)
     succs_.clear();
 }
 
-static void FixLoopInfoHelper(BasicBlock *bb)
+static void FixLoopInfoHelper(BasicBlock *bb, Loop *loop)
 {
+    ASSERT(loop != nullptr && loop->HasBackEdge(bb));
     ASSERT(!bb->GetPredsBlocks().empty());
-    auto loop = bb->GetLoop();
     auto firstPred = bb->GetPredBlockByIndex(0);
     // Do not dup back-edge
     if (loop->HasBackEdge(firstPred)) {
@@ -666,7 +666,7 @@ void BasicBlock::RemoveFixLoopInfo()
     ASSERT(!loop->IsIrreducible());
     while (!loop->IsRoot()) {
         if (loop->HasBackEdge(this)) {
-            FixLoopInfoHelper(this);
+            FixLoopInfoHelper(this, loop);
         }
         loop = loop->GetOuterLoop();
     }
