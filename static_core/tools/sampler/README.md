@@ -11,19 +11,17 @@ git clone https://github.com/brendangregg/FlameGraph.git
 
 ```bash
 # get abc bin
-${BUILD_DIR}/bin/es2panda ${BUILD_SOURCE}/plugins/ets/tests/runtime/tooling/sampler/SamplerTest.ets ${BUILD_DIR}/sampling_app.abc
+${BUILD_DIR}/bin/es2panda --gen-stdlib=false --extension=ats --opt-level=0 --output ${BUILD_DIR}/sampling_app.abc \
+    ${BUILD_SOURCE}/plugins/ets/tests/runtime/tooling/sampler/managed/SamplerTest.ats
 
-# get sample dump
-${BUILD_DIR}/bin/ark --load-runtimes=ets --boot-panda-files=${BUILD_DIR}/plugins/ets/etsstdlib.abc --sampling-profiler-create --sampling-profiler-startup-run --sampling-profiler-interval=200 --sampling-profiler-output-file=${BUILD_DIR}/outfile.aspt ${BUILD_DIR}/sampling_app.abc ETSGLOBAL::main
-
-# convert sample dump to csv
-${BUILD_DIR}/bin/aspt_converter --input=${BUILD_DIR}/outfile.aspt --output=${BUILD_DIR}/traceout.csv
+# run the managed sampler and convert its dump to csv
+cmake --build ${BUILD_DIR} --target sampler_run_aspt_converter_false_cpp
 
 # generate flamegrath svg
-${BUILD_DIR}/FlameGraph/flamegraph.pl ${BUILD_DIR}/traceout.csv > ${BUILD_DIR}/out.svg
+${BUILD_DIR}/FlameGraph/flamegraph.pl ${BUILD_DIR}/plugins/ets/tests/runtime/tooling/sampler/managed/traceout_false_cpp.csv > ${BUILD_DIR}/out.svg
 ```
 
-If option `--sampling-profiler-collect-stats` passed on ark launch it creates file at the end of vm's life with information about quantity of sent signal to every thread and created samples.
+If the sampler collect-stats runtime option is passed on ark launch it creates file at the end of vm's life with information about quantity of sent signal to every thread and created samples.
     Signals can be ignored if threads are suspended to wait for cpu time(major part of ignored signals), or mutator threads are not executing bytecode (not started or finished).
 
 ## AsptConverter parameters
@@ -44,6 +42,6 @@ Note: In substitution parameters (source and destination str) number of strings 
 
 ## Limitations
     1. Samples can be lost but not necessarily in case if signal was sent to interpreter thread while it was in the bridge and frame was not constructed yet. (Relevant to profiling with JIT or ArkTS NAPI)
-        1.1 You can track lost samples by adding options to runtime `--log-level=debug --log-components=profiler`
+        1.1 You can track lost samples by adding options to runtime `--log-level=debug --log-components=<sampler component>`
 
     2. Tests are not running with TSAN enabled because TSAN can affect user signals and rarely it causes incorrect sampler work.
