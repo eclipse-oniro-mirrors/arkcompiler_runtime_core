@@ -48,8 +48,8 @@ BytePtr MapFile(file::File file, uint32_t prot, uint32_t flags, size_t size, siz
     size_t mapOffset = RoundDown(fileOffset, GetPageSize());
     size_t offset = fileOffset - mapOffset;
     size_t mapSize = size + offset;
-    void *result =
-        mmap(hint, mapSize, static_cast<int>(prot), static_cast<int>(flags), file.GetFd(), static_cast<int>(mapOffset));
+    void *result = mmap(hint, mapSize, static_cast<int>(prot), static_cast<int>(flags), file.GetFd(),
+                        static_cast<off_t>(mapOffset));
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast)
     if (result == MAP_FAILED) {
         return BytePtr(nullptr, 0, MmapDeleter);

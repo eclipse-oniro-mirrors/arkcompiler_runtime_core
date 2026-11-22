@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -31,17 +31,17 @@ using ZipArchiveHandle = unzFile;
 
 struct EntryFileStat {
 public:
-    uint32_t GetUncompressedSize() const
+    uint64_t GetUncompressedSize() const
     {
-        return (uint32_t)fileStat.uncompressed_size;
+        return static_cast<uint64_t>(fileStat.uncompressed_size);
     }
 
-    uint32_t GetCompressedSize() const
+    uint64_t GetCompressedSize() const
     {
-        return (uint32_t)fileStat.compressed_size;
+        return static_cast<uint64_t>(fileStat.compressed_size);
     }
 
-    inline uint32_t GetOffset() const
+    inline uint64_t GetOffset() const
     {
         return offset;
     }
@@ -52,19 +52,19 @@ public:
     }
 
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
-    unz_file_info fileStat;
+    unz_file_info64 fileStat;
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
-    uint32_t offset;
+    uint64_t offset;
 };
 
 struct GlobalStat {
 public:
-    uint32_t GetNumberOfEntry() const
+    uint64_t GetNumberOfEntry() const
     {
-        return (uint32_t)ginfo.number_entry;
+        return static_cast<uint64_t>(ginfo.number_entry);
     }
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
-    unz_global_info ginfo;
+    unz_global_info64 ginfo;
 };
 
 /*

@@ -204,7 +204,7 @@ void OpenPandaFileFromZipErrorHandler(ZipArchiveHandle &handle)
 std::unique_ptr<const panda_file::File> OpenPandaFileFromZipFile(ZipArchiveHandle &handle, std::string_view location,
                                                                  EntryFileStat &entry, std::string_view archiveName)
 {
-    uint32_t uncompressedLength = entry.GetUncompressedSize();
+    uint64_t uncompressedLength = entry.GetUncompressedSize();
     if (uncompressedLength == 0) {
         LOG(ERROR, PANDAFILE) << "Panda file has zero length!";
         return nullptr;
@@ -597,7 +597,7 @@ std::unique_ptr<const File> File::Open(std::string_view filename, OpenMode openM
 }
 
 std::unique_ptr<const File> File::OpenUncompressedArchive(int fd, const std::string_view &filename, size_t size,
-                                                          uint32_t offset, OpenMode openMode)
+                                                          uint64_t offset, OpenMode openMode)
 {
     trace::ScopedTrace scopedTrace("Open panda file " + std::string(filename));
     auto file = os::file::File(fd);
