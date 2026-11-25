@@ -80,14 +80,14 @@ collections:
   # ets tests
   compiler/ets:
     parameters:
-      extension: ets
+      extension: ats
       test-extensions: [ats]
       es2panda-test-suite-args:
         - "--dump-ast"
         - "--thread=0"
   parser/ets:
     parameters:
-      extension: ets
+      extension: ats
       test-extensions: [ats]
       es2panda-test-suite-args:
         - "--dump-ast"

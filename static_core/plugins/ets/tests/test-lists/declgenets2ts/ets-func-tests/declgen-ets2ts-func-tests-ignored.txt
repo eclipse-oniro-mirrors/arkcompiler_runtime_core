@@ -71,9 +71,9 @@ spec/16.Support_for_GUI_Programming/annotations/annotation_@StorageLink_2.ats
 spec/16.Support_for_GUI_Programming/struct-type/test-class-extends-struct.ats
 spec/17.Experimental_Features/17.3.Indexable_Types/idx-s01-0012.ats
 spec/17.Experimental_Features/Iterable_Types/for_of_11.ats
-std/containers/BlockingQueue/LinkedBlockingQueue_getEnd.ets
-std/containers/WeakMapGCTest.ets
-std/containers/WeakSetGCTest.ets
+std/containers/BlockingQueue/LinkedBlockingQueue_getEnd.ats
+std/containers/WeakMapGCTest.ats
+std/containers/WeakSetGCTest.ats
 std/core/ClassTypeAllTests.ats
 std/core/ClassGetInstanceMethodByNameOverriding.ats
 std/core/FunctionTypeAllTests.ats

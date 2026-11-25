@@ -4,7 +4,7 @@
 
 ```
 es2panda \
-    [--extension=ets] \
+    [--extension=ats] \
     [--arktsconfig path/to/your/arktsconfig.json] \
     application.ats
 ```

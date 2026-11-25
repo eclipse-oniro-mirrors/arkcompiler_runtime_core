@@ -39,7 +39,7 @@ args = {
                 'args': [
                     '--arktsconfig=${parameters.string-param}',
                     '${parameters.list-param}',
-                    '--extension=ets',
+                    '--extension=ats',
                     '${test-id}'
                 ],
                 'timeout': '${parameters.int-param}',

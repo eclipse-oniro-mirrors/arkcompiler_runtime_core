@@ -65,7 +65,7 @@ class RunnerETSSystem(RunnerJS):
 
         ets_flags = [
             f"--opt-level={self.config.es2panda.opt_level}",
-            "--extension=ets",
+            "--extension=ats",
             f"--arktsconfig={self.arktsconfig}"
         ] + self.config.es2panda.es2panda_args
         all_warnings = ets_flags + SystemArkTSFlags.ALL_WARNINGS.value

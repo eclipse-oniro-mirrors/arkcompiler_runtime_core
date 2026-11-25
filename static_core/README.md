@@ -89,7 +89,7 @@ echo 'console.log("Hello world!");' > hello.ats
 
 BUILD=<PATH_TO_BUILD>
 # Generate .abc files from source code
-${BUILD}/bin/es2panda --extension=ets --output hello.abc hello.ats
+${BUILD}/bin/es2panda --extension=ats --output hello.abc hello.ats
 
 # Launch Virtual Machine
 ${BUILD}/bin/ark --load-runtimes=ets --boot-panda-files=${BUILD}/plugins/ets/etsstdlib.abc hello.abc hello.ETSGLOBAL::main
@@ -115,14 +115,14 @@ These tables are quick-start subsets, not exhaustive option references. Current 
 
 | Option name | Type of option | Default value | Description |
 | ---         | ---            | ---           | ---         |
-| --extension | string         | "ets" | Parse the input as the given extension |
+| --extension | string         | "ats" | Parse the input as the given extension |
 |--opt-level| number | 1 | Compiler optimization level |
 |--output| string | ""* | Path to output file |
 
 Compile an `.ats` source file:
 
 ```bash
-./bin/es2panda --extension=ets <file>.ats
+./bin/es2panda --extension=ats <file>.ats
 ```
 
 You can see more options by pass `--help`.

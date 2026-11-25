@@ -30,7 +30,7 @@ panda_ets_native_add_gtest(
 if (NOT PANDA_ENABLE_ADDRESS_SANITIZER)
 ani_add_gtest(ani_test_unhandled_rejection_recursive
     CPP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/unhandled_rejection_recursive_test.cpp
-    ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/UnhandledRejectionRecursiveTest.ets
+    ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/UnhandledRejectionRecursiveTest.ats
 )
 endif()
 

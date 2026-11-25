@@ -14,7 +14,7 @@
 if (NOT PANDA_TARGET_ARM32)
     ets_native_test_helper(ets_native_exclusive_worker_tests
         CPP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/exclusive_worker_tests.cpp
-        ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/exclusive_worker_tests.ets
+        ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/exclusive_worker_tests.ats
         ETS_GTEST_ABC_PATH "ANI_GTEST_ABC_PATH"
         VERIFY_SOURCES true
     )

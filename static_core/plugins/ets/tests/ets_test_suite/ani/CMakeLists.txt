@@ -29,7 +29,7 @@ set(PANDA_RUN_PREFIX
     LD_LIBRARY_PATH=${GEN_ANI_LIB_DIR} 
     ${PANDA_RUN_PREFIX})
 
-run_int_jit_aot_ets_code("${CMAKE_CURRENT_SOURCE_DIR}/example_lib.ets"
+run_int_jit_aot_ets_code("${CMAKE_CURRENT_SOURCE_DIR}/example_lib.ats"
     "${GEN_ANI_LIB_DIR}"
     ets_test_ani_example_lib)
 

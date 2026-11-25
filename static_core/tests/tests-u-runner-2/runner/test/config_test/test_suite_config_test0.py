@@ -64,7 +64,7 @@ class TestSuiteConfigTest0(unittest.TestCase):
             "--arktsconfig=hello",
             "--gen-stdlib=false",
             "--thread=0",
-            "--extension=ets",
+            "--extension=ats",
             "${test-id}"
         })
 

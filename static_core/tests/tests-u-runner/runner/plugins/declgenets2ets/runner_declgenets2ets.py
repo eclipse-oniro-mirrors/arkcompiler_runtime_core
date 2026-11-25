@@ -47,7 +47,7 @@ class RunnerDeclgenEts2Ets(RunnerJS):
 
         self.explicit_list = self.recalculate_explicit_list(config.test_lists.explicit_list)
         test_dirs: List[TestDirectory] = [
-            TestDirectory("", "ets", flags=["--extension=ets", f'--arktsconfig={self.arktsconfig}'])
+            TestDirectory("", "ats", flags=["--extension=ats", f'--arktsconfig={self.arktsconfig}'])
         ]
         self.add_directories(test_dirs)
 

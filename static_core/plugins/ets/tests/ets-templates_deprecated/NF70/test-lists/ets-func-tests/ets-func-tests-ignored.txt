@@ -261,10 +261,10 @@ spec/17.Experimental_Features/Iterable_Types/for_of_11.ats
 spec/17.Experimental_Features/Iterable_Types/for-of-s01-array-08.ats
 
 #28321
-std/concurrency/eaworker_message_ignored.ets
+std/concurrency/eaworker_message_ignored.ats
 
 ### Type Erasure
-std/containers/BuiltinArrayMapTest.ets
+std/containers/BuiltinArrayMapTest.ats
 
 #25264
 std/core/ConsoleArrayTest.ets
@@ -333,5 +333,5 @@ std/core/EAWorker_out_of_coro_creation.ets
 #31475
 escompat/DateTest.ets
 std/core/IntlPluralRulesSupportedLocalesOfTest.ets
-std/concurrency/message_basic_interface.ets
+std/concurrency/message_basic_interface.ats
 spec/15.Semantic_Rules/Compatibility_Features/Extended_Conditional_Expressions/string/expr/string-expression-assert.ats

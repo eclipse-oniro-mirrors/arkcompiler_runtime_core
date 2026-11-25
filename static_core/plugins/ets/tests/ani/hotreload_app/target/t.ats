@@ -17,7 +17,7 @@
  * The class under test, version 1: the one loaded when the native driver caches its
  * `ani_method` / `ani_field` handles.
  *
- * The file name MUST be `t.ets` in both this directory and `patch/`: es2panda derives
+ * The file name MUST be `t.ats` in both this directory and `patch/`: es2panda derives
  * the module name from the source basename, so target and patch produce identical
  * record descriptors (`t.Greeter`), which is what makes the patch replace the class
  * the loaded handles belong to.

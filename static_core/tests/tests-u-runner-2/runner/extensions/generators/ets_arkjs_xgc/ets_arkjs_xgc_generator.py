@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -- coding: utf-8 --
 #
-# Copyright (c) 2025 Huawei Device Co., Ltd.
+# Copyright (c) 2025-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -61,7 +61,7 @@ class EtsArkJsGenerator(IGenerator):
         arktsconfig_path = self._config.general.build / "arkcompiler" / "ets_frontend" / "arktsconfig.json"
         args_ets: list[str] = [
             str(self._config.general.build / 'arkcompiler' / 'ets_frontend' / 'es2panda'),
-            '--extension=ets',
+            '--extension=ats',
             f'--arktsconfig={arktsconfig_path}',
             '--gen-stdlib=false',
             '--opt-level=2',

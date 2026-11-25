@@ -22,6 +22,6 @@ parameters:
     opt-level: 0
     output-file: "/dev/null"
     enable-verifier: false
-    extension: ets
+    extension: ats
     load-runtimes: ets
     work-dir: ${WORK_DIR}/${suite-name}

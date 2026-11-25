@@ -67,7 +67,7 @@ def log_entry_assert(
 async def test_compile(monkeypatch, ark_build, compile_opts, disasm, verifier):
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets", *compile_opts],
+            FakeCommand(opts=["--extension=ats", *compile_opts],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -121,7 +121,7 @@ async def test_compile(monkeypatch, ark_build, compile_opts, disasm, verifier):
 def _get_mocker_compile_and_run(ark_build, compile_opts: list) -> MockAsyncSubprocess:
     return MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets", *compile_opts],
+            FakeCommand(opts=["--extension=ats", *compile_opts],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -220,7 +220,7 @@ async def test_compile_and_run(monkeypatch, ark_build, compile_opts: list, disas
 async def test_run_when_compile_failed(monkeypatch, ark_build):
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"compile error",
                         return_code=-1)
@@ -254,7 +254,7 @@ async def test_run_when_compile_failed(monkeypatch, ark_build):
 async def test_run_when_compile_segfault(monkeypatch, ark_build):
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"compile error",
                         return_code=-11)
@@ -285,7 +285,7 @@ async def test_run_when_compile_segfault(monkeypatch, ark_build):
 async def test_run_disasm_failed(monkeypatch, ark_build, ):
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -334,7 +334,7 @@ async def test_run_disasm_failed(monkeypatch, ark_build, ):
 async def test_compile_failed_with_disasm(monkeypatch, ark_build):
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"compile error",
                         return_code=1),
@@ -369,7 +369,7 @@ async def test_run_with_verification_modes(monkeypatch, ark_build, verification_
     run_opts = [f"--boot-panda-files={ark_build[4]}", "--load-runtimes=ets"] + expected_opts + ["ETSGLOBAL::main"]
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -421,7 +421,7 @@ async def test_dump_ast_ok(monkeypatch, ark_build, fake_saved_stsfile):
     subproc_mock = MockAsyncSubprocess([
         FakeCommand(
             expected=str(ark_build[1]),  # es2panda
-            opts=["--dump-ast", "--extension=ets", f"--output={fake_saved_stsfile}.abc"],
+            opts=["--dump-ast", "--extension=ats", f"--output={fake_saved_stsfile}.abc"],
             stdout=b"AST TREE",
             return_code=0,
         ),
@@ -444,7 +444,7 @@ async def test_dump_ast_with_opts(monkeypatch, ark_build, fake_saved_stsfile):
     subproc_mock = MockAsyncSubprocess([
         FakeCommand(
             expected=str(ark_build[1]),
-            opts=["--dump-ast", "--extension=ets", f"--output={fake_saved_stsfile}.abc", *compile_opts],
+            opts=["--dump-ast", "--extension=ats", f"--output={fake_saved_stsfile}.abc", *compile_opts],
             stdout=b"AST",
             return_code=0,
         ),
@@ -467,7 +467,7 @@ async def test_dump_ast_stdout_empty_not_use_stderr(monkeypatch, ark_build, fake
     subproc_mock = MockAsyncSubprocess([
         FakeCommand(
             expected=str(ark_build[1]),
-            opts=["--dump-ast", "--extension=ets", f"--output={fake_saved_stsfile}.abc"],
+            opts=["--dump-ast", "--extension=ats", f"--output={fake_saved_stsfile}.abc"],
             stdout=b"",
             stderr=b"some log in stderr",
             return_code=0,
@@ -489,7 +489,7 @@ async def test_dump_ast_segfault(monkeypatch, ark_build, fake_saved_stsfile):
     subproc_mock = MockAsyncSubprocess([
         FakeCommand(
             expected=str(ark_build[1]),
-            opts=["--dump-ast", "--extension=ets", f"--output={fake_saved_stsfile}.abc"],
+            opts=["--dump-ast", "--extension=ats", f"--output={fake_saved_stsfile}.abc"],
             stdout=b"",
             stderr=b"oops",
             return_code=-11,
@@ -518,7 +518,7 @@ async def test_compile_utf8_decode_with_replace(monkeypatch, ark_build):
     mocker = MockAsyncSubprocess([
         FakeCommand(
             expected=str(ark_build[1]),         # es2panda
-            opts=["--extension=ets"],
+            opts=["--extension=ats"],
             stdout=b"\xf7\xfa non-utf8 \xa0",
             stderr=b"\xff\xfe error bytes",
             return_code=0,
@@ -602,7 +602,7 @@ async def test_run_segfault(monkeypatch, ark_build):
     """Test run handles segfault correctly."""
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -629,7 +629,7 @@ async def test_ast_dump_failure_nonzero(monkeypatch, ark_build, fake_saved_stsfi
     subproc_mock = MockAsyncSubprocess([
         FakeCommand(
             expected=str(ark_build[1]),
-            opts=["--dump-ast", "--extension=ets", f"--output={fake_saved_stsfile}.abc"],
+            opts=["--dump-ast", "--extension=ats", f"--output={fake_saved_stsfile}.abc"],
             stdout=b"",
             stderr=b"parse error",
             return_code=1,
@@ -651,7 +651,7 @@ async def test_compile_run_with_aot_mode(monkeypatch, ark_build):
     boot_panda = f"--boot-panda-files={ark_build[4]}"
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -684,7 +684,7 @@ async def test_aot_compile_failure(monkeypatch, ark_build):
     """Test AOT compilation failure handling."""
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -716,7 +716,7 @@ async def test_aot_compile_segfault(monkeypatch, ark_build):
     """Test AOT compilation segfault handling."""
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -745,7 +745,7 @@ async def test_aot_run_nonzero(monkeypatch, ark_build):
     boot_panda = f"--boot-panda-files={ark_build[4]}"
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -787,7 +787,7 @@ async def test_aot_missing_binary(monkeypatch, tmp_path):
     stdlib_abc = plugin_path / "etsstdlib.abc"
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(bin_path / "es2panda"),
                         stdout=b"executed",
                         return_code=0),
@@ -812,7 +812,7 @@ async def test_compile_run_with_ir_dump(monkeypatch, ark_build):
     """Test compile_run_arkts with IR dump options."""
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),
@@ -839,7 +839,7 @@ async def test_compile_with_ir_dump(monkeypatch, ark_build):
     """Test compile_arkts with IR dump options."""
     mocker = MockAsyncSubprocess(
         [
-            FakeCommand(opts=["--extension=ets"],
+            FakeCommand(opts=["--extension=ats"],
                         expected=str(ark_build[1]),
                         stdout=b"executed",
                         return_code=0),

@@ -19,7 +19,7 @@ workflows: [es2panda-verifier]
 
 parameters:
     validator: runner.extensions.validators.parser.parser_validator.ParserValidator
-    extension: ets
+    extension: ats
     load-runtimes: ets
     work-dir: ${WORK_DIR}/${suite-name}
 

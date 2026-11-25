@@ -230,7 +230,7 @@ def compile_abc_inputs(es2panda_path, system_root, components):
             es2panda_path,
             "--output",
             abc_host_path,
-            "--extension=ets",
+            "--extension=ats",
             comp.ets_path,
         ])
         if result.returncode != 0:

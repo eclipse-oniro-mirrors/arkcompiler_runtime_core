@@ -3,4 +3,4 @@
 # Therefore, using AOT here makes no sense.
 
 #33139
-ets-common-tests/atomics/index_range.ets
+ets-common-tests/atomics/index_range.ats

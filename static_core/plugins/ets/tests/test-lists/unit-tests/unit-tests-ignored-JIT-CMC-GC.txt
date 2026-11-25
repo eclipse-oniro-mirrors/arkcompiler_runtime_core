@@ -1,6 +1,6 @@
 #35186
-ets-common-tests/taskpool/common_tasks.ets
-ets-common-tests/taskpool/concurrent_container_set_tasks.ets
+ets-common-tests/taskpool/common_tasks.ats
+ets-common-tests/taskpool/concurrent_container_set_tasks.ats
 
 #34838
 ets-common-tests/intrinsics/to_string_cache.ats

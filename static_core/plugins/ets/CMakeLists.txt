@@ -34,7 +34,7 @@ function(compile_ets_code ETS_SRC OUTPUT_ABC TARGET)
     set(ES2PANDA_ARGUMENTS
         --opt-level=${ARG_OPT_LEVEL}
         --thread=0
-        --extension=ets
+        --extension=ats
         --output=${OUTPUT_ABC}
         ${ARG_COMPILER_EXTRA_OPTIONS}
     )

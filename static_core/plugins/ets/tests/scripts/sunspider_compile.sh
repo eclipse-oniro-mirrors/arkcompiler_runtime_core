@@ -28,12 +28,12 @@ script_path=$(cd "$script_path" && pwd)
 tests_path=$(cd "$script_path/../Sunspider" && pwd)
 
 cd "$build"
-"${build}/bin/es2panda" --extension=ets --output=etsstdlib.abc --gen-stdlib=true
+"${build}/bin/es2panda" --extension=ats --output=etsstdlib.abc --gen-stdlib=true
 for f in $tests_path/*.ats; do
     name=$(basename "$f" .ats)
     echo "$name"
 
-    "${build}/bin/es2panda" --extension=ets --output=out.abc \
+    "${build}/bin/es2panda" --extension=ats --output=out.abc \
     --gen-stdlib=false "$f"
     "${build}/bin/ark" --boot-panda-files=etsstdlib.abc --load-runtimes=ets out.abc "${name}.ETSGLOBAL::main"
 

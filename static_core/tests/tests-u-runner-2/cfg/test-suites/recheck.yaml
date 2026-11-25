@@ -23,7 +23,7 @@ parameters:
   work-dir: ${WORK_DIR}/${suite-name}
   build: ${PANDA_BUILD}
   enable-verifier: false
-  extension: ets
+  extension: ats
   test-extensions: [ats]
   use-metadata: false
   es2panda-workflow-args:

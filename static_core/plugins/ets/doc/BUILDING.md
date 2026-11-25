@@ -122,7 +122,7 @@ If nothing failed you have ready to work environment.
 ### Build eTS stdlib first
 
 ```
-./bin/es2panda [--arktsconfig path/to/your/arktsconfig.json] --gen-stdlib=true --extension=ets --output=etsstdlib.abc --opt-level=0
+./bin/es2panda [--arktsconfig path/to/your/arktsconfig.json] --gen-stdlib=true --extension=ats --output=etsstdlib.abc --opt-level=0
 ```
 
 File `etsstdlib.abc` should be generated.
@@ -139,7 +139,7 @@ function main(): void {
 and compile it
 
 ```
-./bin/es2panda [--arktsconfig path/to/your/arktsconfig.json] --extension=ets --output=x.abc --opt-level=0 x.ats
+./bin/es2panda [--arktsconfig path/to/your/arktsconfig.json] --extension=ats --output=x.abc --opt-level=0 x.ats
 ```
 
 Now run things out:

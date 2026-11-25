@@ -38,7 +38,7 @@ steps:
         args:
             - "--arktsconfig=${steps.preparation.extra.arktsconfig}"
             - "--gen-stdlib=false"
-            - "--extension=ets"
+            - "--extension=ats"
             - "--opt-level=${steps.preparation.extra.opt-level}"
             - "--thread=0"
             - "--output=${steps.preparation.extra.output-file-panda}"

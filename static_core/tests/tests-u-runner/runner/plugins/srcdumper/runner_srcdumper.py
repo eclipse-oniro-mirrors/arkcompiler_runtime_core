@@ -80,7 +80,7 @@ class RunnerSRCDumper(RunnerJS):
 
     def _collect_test_directories(self) -> List[TestDirectory]:
         flags = [
-            '--extension=ets',
+            '--extension=ats',
             '--output=/dev/null',
             '--exit-after-phase', 'plugins-after-parse',
             f'--arktsconfig={self.arktsconfig}'

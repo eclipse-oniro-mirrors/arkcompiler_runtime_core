@@ -14,7 +14,7 @@
  */
 
 
-// This test file is intended to be ignored and store failing tests from `eaworker_message.ets`
+// This test file is intended to be ignored and store failing tests from `eaworker_message.ats`
 function main() {
     const suite = new arktest.ArkTestsuite('EAWorker Message Test Suite');
     return suite.run();

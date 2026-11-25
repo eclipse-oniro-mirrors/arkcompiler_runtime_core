@@ -118,7 +118,7 @@ template("interop_test") {
     outputs = [ stsabc_file ]
 
     args = [
-      "--extension=ets",
+      "--extension=ats",
       "--opt-level=2",
       "--output=" + rebase_path(stsabc_file),
       rebase_path(sts_file),

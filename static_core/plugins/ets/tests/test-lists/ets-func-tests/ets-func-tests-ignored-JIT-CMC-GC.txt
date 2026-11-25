@@ -1,8 +1,8 @@
 #35310
-ets_func_tests/std/concurrency/workerlocal_test.ets
+ets_func_tests/std/concurrency/workerlocal_test.ats
 
 #33648
-ets_func_tests/std/debug/CountInstancesOfClass.ets
+ets_func_tests/std/debug/CountInstancesOfClass.ats
 
 #34968
 ets_func_tests/std/core/regexp/RegExpMatchAllTest.ats

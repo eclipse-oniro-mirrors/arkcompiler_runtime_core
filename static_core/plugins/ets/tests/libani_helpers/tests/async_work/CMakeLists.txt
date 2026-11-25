@@ -21,5 +21,5 @@ ani_helpers_add_gtest(ani_helpers_test_send_event
 
 ani_helpers_add_gtest(ani_helpers_test_send_event_managed
     CPP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/send_event_test_managed.cpp
-    ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/send_event_test_managed.ets
+    ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/send_event_test_managed.ats
 )

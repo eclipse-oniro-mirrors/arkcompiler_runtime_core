@@ -121,7 +121,7 @@ COMPILER=(
     "$STDLIB_COMPILER"
     --opt-level=2
     --output="$OUTPUT"
-    --extension=ets
+    --extension=ats
     --gen-stdlib=true
     --arktsconfig="$ARKTSCONFIG"
 )

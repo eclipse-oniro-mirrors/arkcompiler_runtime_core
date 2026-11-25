@@ -132,7 +132,7 @@ def compile_ets_code(panda_root, code):
 
     command = [
         es2panda,
-        "--extension=ets",
+        "--extension=ats",
         "--output=" + output,
         "--opt-level=2",
         source_path,

@@ -15,7 +15,7 @@
 
 /*
  * The class under test, version 2: the patch. Only the `tag()` body differs from
- * `target/t.ets` --- no structural change, so the reload is accepted --- and the new
+ * `target/t.ats` --- no structural change, so the reload is accepted --- and the new
  * literal is what proves that a handle cached before the reload dispatches into the
  * new generation afterwards.
  */

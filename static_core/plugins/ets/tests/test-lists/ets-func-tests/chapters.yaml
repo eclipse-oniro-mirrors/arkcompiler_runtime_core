@@ -60,7 +60,7 @@ chapters:
 
   # chapters by several folders
   - std-core-reflect1:
-    - 'ets-func-tests-templates/std/core/test-ClassGetInstanceMethodByName-*.ets'
+    - 'ets-func-tests-templates/std/core/test-ClassGetInstanceMethodByName-*.ats'
   - std-core1:
     - 'std/core/BadRadixTest*.ats'
     - 'std/core/EscapeUnescapeTest*.ats'

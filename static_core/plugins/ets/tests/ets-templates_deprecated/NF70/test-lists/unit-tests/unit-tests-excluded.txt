@@ -1,9 +1,9 @@
 # Not included in cmake
 ets-common-tests/bouncing_peas/bouncing_peas_unit_native.ats
-ets-common-tests/atomics/skipped_rendezvous_channel.ets
-ets-common-tests/atomics/skipped_wait_timeout.ets
-ets-common-tests/atomics/skipped_cyclic_barrier.ets
-ets-common-tests/atomics/base_operation_compare_exchange.ets
+ets-common-tests/atomics/skipped_rendezvous_channel.ats
+ets-common-tests/atomics/skipped_wait_timeout.ats
+ets-common-tests/atomics/skipped_cyclic_barrier.ats
+ets-common-tests/atomics/base_operation_compare_exchange.ats
 
 # TODO(dkofanov): deprecated directory-globbing package import
 ets-common-tests/recursive_import/recursive_import_binds_all.ats

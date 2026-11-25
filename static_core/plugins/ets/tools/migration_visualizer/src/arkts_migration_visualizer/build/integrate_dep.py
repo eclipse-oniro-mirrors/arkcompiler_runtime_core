@@ -34,7 +34,7 @@ DEBUG_ENABLED = True
 SOURCE_PRIMARY_MARKERS = ("src", "source")
 SOURCE_SECONDARY_MARKERS = ("resources",)
 SOURCE_TERTIARY_MARKERS = ("test", "tests")
-DECLARATION_FILE_SUFFIXES = (".d.ts", ".d.ets", ".d.ats")
+DECLARATION_FILE_SUFFIXES = (".d.ts", ".d.ets", ".d.ets")
 
 
 GraphNodeId = str | int

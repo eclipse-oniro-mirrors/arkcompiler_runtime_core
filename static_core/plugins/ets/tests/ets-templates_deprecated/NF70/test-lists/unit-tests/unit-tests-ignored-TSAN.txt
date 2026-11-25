@@ -1,11 +1,11 @@
 #33176
-ets-common-tests/atomics/concurrent_compare_exchange.ets
+ets-common-tests/atomics/concurrent_compare_exchange.ats
 
 #30702
 ets-common-tests/intrinsics/copyTo.ats
 
 #32837
-ets-common-tests/taskpool/asyncrunner_tasks.ets
+ets-common-tests/taskpool/asyncrunner_tasks.ats
 
 #32560
-ets-common-tests/atomics/base_operation_compare_exchange.ets
+ets-common-tests/atomics/base_operation_compare_exchange.ats

@@ -24,7 +24,7 @@ parameters:
     build: ${PANDA_BUILD}
     enable-verifier: false
     with-js: false
-    extension: ets
+    extension: ats
     test-extensions: [ats]
     use-metadata: false
 
