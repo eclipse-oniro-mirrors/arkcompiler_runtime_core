@@ -2773,7 +2773,9 @@ bool SimplifyStringBuilder::OptimizeStringBuilderStringLength(BasicBlock *block)
 
 bool SimplifyStringBuilder::ManuallyInlineStringBuilderGetLength(Inst *instance, Inst *getLengthCall)
 {
-    auto stringBuilderClass = GetObjectClass(instance);
+    auto runtime = GetGraph()->GetRuntime();
+    auto getLengthMethod = getLengthCall->CastToCallStatic()->GetCallMethod();
+    auto stringBuilderClass = runtime->GetClass(getLengthMethod);
     ASSERT(stringBuilderClass != nullptr);
 
     auto loadLengthField = LoadStringBuilderLengthField(GetGraph(), instance, stringBuilderClass, getLengthCall);
