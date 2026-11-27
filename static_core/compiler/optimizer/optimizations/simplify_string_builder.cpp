@@ -1170,9 +1170,16 @@ void SimplifyStringBuilder::ReconnectInstructions(const ConcatenationLoopMatch &
     ReconnectStringBuilderCascades(match);
 }
 
+// SaveState inputs are skipped: they are re-cloned in HoistInstructionToPreHeader
+// after the placement decision, so their original position imposes no constraint.
 bool AllInstructionInputsDominate(Inst *inst, Inst *other)
 {
-    return !HasInput(inst, [other](auto &input) { return !input.GetInst()->IsDominate(other); });
+    return !HasInput(inst, [other](auto &input) {
+        if (input.GetInst()->IsSaveState()) {
+            return false;
+        }
+        return !input.GetInst()->IsDominate(other);
+    });
 }
 
 Inst *SimplifyStringBuilder::HoistInstructionToPreHeader(BasicBlock *preHeader, Inst *lastInst, Inst *inst,
@@ -1213,6 +1220,9 @@ Inst *SimplifyStringBuilder::HoistInstructionToPreHeader(BasicBlock *preHeader, 
         Inst *saveStateDeoptimize = preHeader->FindSaveStateDeoptimize();
         if (saveStateDeoptimize != nullptr && AllInstructionInputsDominate(inst, saveStateDeoptimize)) {
             saveStateDeoptimize->InsertBefore(inst);
+        } else if (lastInst->IsControlFlow()) {
+            // A multi-successor block must end with control flow, insert before the terminator.
+            lastInst->InsertBefore(inst);
         } else {
             lastInst->InsertAfter(inst);
             lastInst = inst;
