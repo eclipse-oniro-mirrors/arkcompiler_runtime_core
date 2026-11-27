@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -27,10 +27,10 @@ using Address = uint64_t;
 
 class PUBLIC_API HeapAllocator {
 public:
-    static Address AllocateInYoungOrHuge(size_t size, LanguageType language);
-    static Address AllocateInNonmoveOrHuge(size_t size, LanguageType language);
+    static Address Allocate(size_t size, LanguageType language);
+    static Address AllocateInNonmove(size_t size, LanguageType language);
     static Address32 Allocate32(size_t size, LanguageType language);
-    static Address AllocateInOldOrHuge(size_t size, LanguageType language);
+    static Address AllocateInOld(size_t size, LanguageType language);
     static Address AllocateInHuge(size_t size, LanguageType language);
     static Address AllocateInReadOnly(size_t size, LanguageType language);
     static uintptr_t AllocateLargeJitFortRegion(size_t size, LanguageType language);

@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -23,6 +23,8 @@
 #include <mutex>
 #include <map>
 
+#include "common_interfaces/objects/base_object.h"
+
 namespace common {
 class HeapProfilerListener {
 public:
@@ -30,7 +32,8 @@ public:
 
     uint32_t RegisterMoveEventCb(const std::function<void(uintptr_t, uintptr_t, size_t)> &cb);
     void UnRegisterMoveEventCb(uint32_t index);
-    void OnMoveEvent(uintptr_t fromObj, uintptr_t toObj, size_t size);
+    bool HasMoveEventCb();
+    void OnMoveEvent(BaseObject *fromObj, BaseObject *toObj);
     void RegisterOutOfMemoryEventCb(const std::function<void(void *thread)> &cb);
     void OnOutOfMemoryEventCb();
 
