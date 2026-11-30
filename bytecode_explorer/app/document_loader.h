@@ -25,6 +25,7 @@
 #include "core/method_index.h"
 #include "core/statistics/scope_statistics.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -37,6 +38,9 @@ struct LoadedDocument {
     std::shared_ptr<const StructureIndex> structure;
     std::shared_ptr<const FileRangeLocator> locations;
     std::shared_ptr<const MetadataCatalog> metadata;
+    // Budget the loader resolved for the metadata catalog; the reference index reuses it
+    // so both stages share one limit.
+    uint64_t metadataBudgetBytes {MetadataLimits::DEFAULT_MAX_PERSISTENT_BYTES};
     DocumentSummary summary;
     std::shared_ptr<const StatisticsInventory> statistics;
 };

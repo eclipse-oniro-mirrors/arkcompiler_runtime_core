@@ -227,6 +227,22 @@ TEST(HierarchyBuilderTest, OwnsStableIdsGroupsBackingAndConsumption)
     EXPECT_EQ(builder.Index()->RootIds(), std::vector<EntityId>({builder.RootId()}));
 }
 
+TEST(HierarchyBuilderTest, DerivesTheFileRootNameFromUtf8PathBytes)
+{
+    PhysicalProgram program;
+    program.fileSize = 100U;
+    // One CJK character in the file name: valid UTF-8 with an odd byte count,
+    // which multibyte code pages such as GBK reject, so the name derivation
+    // must not round-trip through a code-page conversion.
+    HierarchyBuilder builder("\xe8\xb7\xaf\xe5\xbe\x84/\xe7\x94\xb2.abc", program);
+    ASSERT_TRUE(builder.Initialize());
+
+    const auto *root = builder.Index()->Find(builder.RootId());
+    ASSERT_NE(root, nullptr);
+    EXPECT_EQ(root->name, "\xe7\x94\xb2.abc");
+    EXPECT_EQ(root->internalName, "\xe8\xb7\xaf\xe5\xbe\x84/\xe7\x94\xb2.abc");
+}
+
 TEST(HierarchyBuilderTest, OutOfRangeBackingDiagnosticCarriesEntityContext)
 {
     PhysicalProgram program;

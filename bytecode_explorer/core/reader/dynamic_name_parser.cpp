@@ -80,15 +80,6 @@ std::string DisplayName(std::string_view name)
     return std::string(name);
 }
 
-std::string CallableDisplayName(std::string_view name)
-{
-    auto display = DisplayName(name);
-    if (!display.empty() || (!name.empty() && name.front() != '^')) {
-        return display;
-    }
-    return name.empty() ? "<anonymous>" : "<anonymous " + std::string(name) + ">";
-}
-
 struct ResolvedScopeName {
     std::string display;
     std::string key;
@@ -176,6 +167,15 @@ bool ParseScopes(std::string_view context, const std::vector<std::string> &scope
 }
 
 }  // namespace
+
+std::string CallableDisplayName(std::string_view name)
+{
+    auto display = DisplayName(name);
+    if (!display.empty() || (!name.empty() && name.front() != '^')) {
+        return display;
+    }
+    return name.empty() ? "<anonymous>" : "<anonymous " + std::string(name) + ">";
+}
 
 std::optional<ParsedDynamicName> DynamicNameParser::Parse(const std::string &moduleName,
                                                           const std::string &internalName,

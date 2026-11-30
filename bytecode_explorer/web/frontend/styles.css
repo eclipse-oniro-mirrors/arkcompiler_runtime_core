@@ -454,7 +454,7 @@ h1 { font-size: 21px; letter-spacing: -.02em; }
 .landing-recent-name { font: 11px var(--mono); color: var(--text-soft); }
 .landing-recent-path { font: 9px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .landing-recent-empty { font: 10px var(--mono); color: var(--faint); padding: 6px 0; }
-.toast { position: fixed; z-index: 20; left: 50%; bottom: 44px; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-bg); box-shadow: var(--shadow-strong); color: var(--danger-text); padding: 10px 14px; font: 11px var(--mono); }
+.toast { position: fixed; z-index: 20; left: 50%; bottom: 44px; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); border: 1px solid var(--danger-line); border-radius: 8px; background: var(--danger-bg); box-shadow: var(--shadow-strong); color: var(--danger-text); padding: 10px 14px; font: 11px var(--mono); overflow-wrap: anywhere; }
 .detail-view { min-width: 0; min-height: 0; overflow: auto; padding: 14px 16px 24px; scrollbar-color: var(--scrollbar) transparent; }
 .function-hero { display: flex; align-items: start; justify-content: space-between; margin-bottom: 16px; }
 .entity-kicker { color: var(--cyan); font: 700 9px var(--sans); letter-spacing: .15em; margin-bottom: 4px; }
@@ -521,12 +521,29 @@ td.pc { color: var(--mono-dim); } td.bytes { color: var(--mono-dim); } td.mnemon
 .inspector-grid { display: flex; flex-wrap: wrap; gap: 5px 18px; }
 .inspector-item b { color: var(--muted); font-weight: 500; } .inspector-item span { color: var(--text-soft); }
 .id-detail { color: var(--amber); margin-top: 4px; }
+.retained-targets {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 7px; margin-top: 9px;
+}
+.retained-target-row {
+  display: grid; gap: 3px; min-width: 0; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 7px;
+  background: linear-gradient(150deg, var(--panel-soft), var(--panel)); color: var(--text-dim);
+  font: 10px var(--mono); text-align: left; cursor: pointer;
+}
+.retained-target-row:hover { border-color: var(--cyan-line); color: var(--text-soft); box-shadow: var(--shadow-soft); }
+.retained-target-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.retained-target-offset { color: var(--faint); font-size: 9px; }
 
 .cfg-view { min-width: 0; min-height: 0; display: grid; grid-template-rows: 58px minmax(0, 1fr); overflow: hidden; }
 .cfg-toolbar { display: flex; align-items: center; gap: 22px; padding: 0 15px 0 18px; border-bottom: 1px solid var(--line); background: var(--bar); container-type: inline-size; }
 .cfg-toolbar > div:first-child { min-width: 0; }
-.cfg-summary { max-width: 310px; overflow: hidden; text-overflow: ellipsis; color: var(--text-soft); font: 11px var(--mono); white-space: nowrap; }
-.cfg-legend { display: flex; align-items: center; gap: 14px; margin-left: auto; color: var(--muted); font-size: 9px; }
+/* The summary carries no width cap: the toolbar flex gives it all free space
+   (a maximized panel shows a long summary in full), and only the legend and
+   controls keep fixed footprints (flex: none), so a squeezed toolbar shrinks
+   the summary into ellipsis instead of pushing them out. The full text rides
+   in data-tip for the delegated tooltip (backlog #97). */
+.cfg-summary { overflow: hidden; text-overflow: ellipsis; color: var(--text-soft); font: 11px var(--mono); white-space: nowrap; }
+.cfg-legend { display: flex; flex: none; align-items: center; gap: 14px; margin-left: auto; color: var(--muted); font-size: 9px; }
 .cfg-legend span { display: flex; align-items: center; gap: 6px; }
 .cfg-legend span::before { content: ""; width: 16px; height: 2px; border-radius: 2px; background: var(--cyan-strong); }
 .cfg-legend .branch::before { background: var(--green); }
@@ -755,6 +772,17 @@ td.pc { color: var(--mono-dim); } td.bytes { color: var(--mono-dim); } td.mnemon
 .metadata-reference-row > span { min-width: 180px; flex: 1; color: var(--text-dim); overflow-wrap: anywhere; }
 .metadata-ids-more { color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
 .metadata-reference-row .metadata-ids-more { min-width: 0; flex: none; }
+.metadata-literal-heading { color: var(--faint); font: 10px var(--mono); margin-top: 10px; }
+.metadata-literals { display: grid; gap: 4px; margin-top: 3px; }
+.metadata-literal-row {
+  display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 3px 8px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--sunken); font: 10px var(--mono);
+  cursor: pointer;
+}
+.metadata-literal-row:hover { border-color: var(--cyan-line); background: var(--row-hover); }
+.metadata-literal-tag { color: var(--faint); white-space: nowrap; flex: none; }
+.metadata-literal-value { color: var(--text-dim); min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.metadata-literal-more { color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
 .metadata-reference-row button { margin: 0; }
 .metadata-reference-pager { display: flex; justify-content: end; gap: 7px; }
 .metadata-toolbar button:hover:not(:disabled), .metadata-load-more:hover:not(:disabled),
@@ -792,9 +820,13 @@ td.pc { color: var(--mono-dim); } td.bytes { color: var(--mono-dim); } td.mnemon
    attribute, tooltip.js positions it fixed on <body> so scroll containers
    can never clip it. */
 .tooltip {
-  position: fixed; z-index: 100; max-width: 320px; padding: 7px 11px;
+  /* Cap 420px fits long method summaries on one line; min() clamps the box
+     inside narrow viewports. No-space tokens still need a break rule to stay
+     in the box (backlog #100). */
+  position: fixed; z-index: 100; max-width: min(420px, calc(100vw - 32px)); padding: 7px 11px;
   border: 1px solid var(--tooltip-line); border-radius: 6px; background: var(--tooltip-bg); color: var(--text);
   font: 400 11px var(--sans); line-height: 1.55; box-shadow: var(--shadow-strong);
+  overflow-wrap: anywhere;
   opacity: 0; visibility: hidden; transform: translateY(2px); pointer-events: none;
   transition: opacity .12s ease, transform .12s ease, visibility .12s;
 }

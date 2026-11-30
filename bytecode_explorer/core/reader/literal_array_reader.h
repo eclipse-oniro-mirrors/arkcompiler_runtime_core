@@ -33,6 +33,9 @@ public:
     static std::vector<PhysicalLiteralArray> Read(const panda_file::File &file, std::set<uint32_t> inventory,
                                                   std::set<uint32_t> traversable,
                                                   const std::set<uint32_t> &excludedOffsets);
+
+    // Reads one literal array with its literal snapshot; throws on invalid content.
+    static PhysicalLiteralArray ReadSingle(const panda_file::File &file, uint32_t offset);
 };
 
 }  // namespace panda::bytecode_explorer

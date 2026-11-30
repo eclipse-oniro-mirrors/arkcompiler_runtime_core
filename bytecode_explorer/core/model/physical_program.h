@@ -185,17 +185,68 @@ struct PhysicalRecord {
     std::vector<PhysicalAnnotation> annotations;
 };
 
+// Literal-array literal tag, mirroring panda_file::LiteralTag for the tags the
+// snapshot walk understands. Stored in the model so literal records survive
+// without a panda_file dependency.
+enum class PhysicalLiteralTag : uint8_t {
+    INTEGER,
+    LITERALBUFFERINDEX,
+    ETS_IMPLEMENTS,
+    FLOAT,
+    DOUBLE,
+    BOOL,
+    TAGVALUE,
+    BUILTINTYPEINDEX,
+    ACCESSOR,
+    NULLVALUE,
+    METHODAFFILIATE,
+    STRING,
+    LITERALARRAY,
+    METHOD,
+    GENERATORMETHOD,
+    ASYNCGENERATORMETHOD,
+    GETTER,
+    SETTER,
+    ARRAY_U1,
+    ARRAY_U8,
+    ARRAY_I8,
+    ARRAY_U16,
+    ARRAY_I16,
+    ARRAY_U32,
+    ARRAY_I32,
+    ARRAY_U64,
+    ARRAY_I64,
+    ARRAY_F32,
+    ARRAY_F64,
+    ARRAY_STRING,
+};
+
+// One decoded literal of a literal array: the pair index (matching the literal
+// numbering used by literal metadata references), the tag and the raw payload.
+// Element runs keep their decoded elements in `elements` with `value` holding
+// the element count. `range` covers the entry's own bytes in the file: the tag
+// byte plus the value payload inside the owning array.
+struct PhysicalLiteral {
+    uint32_t literal {0U};
+    PhysicalLiteralTag tag {PhysicalLiteralTag::INTEGER};
+    uint64_t value {0U};
+    std::vector<uint64_t> elements;
+    FileRange range;
+};
+
 struct PhysicalLiteralArray {
     PhysicalLiteralArray() = default;
     PhysicalLiteralArray(FileRange literalRange, uint32_t literalValueCount,
                          std::vector<uint32_t> literalNestedArrayOffsets,
                          std::vector<PhysicalLiteralMethod> literalMethods,
-                         std::vector<PhysicalMetadataReference> literalMetadataReferences = {})
+                         std::vector<PhysicalMetadataReference> literalMetadataReferences = {},
+                         std::vector<PhysicalLiteral> literals = {})
         : range(literalRange),
           valueCount(literalValueCount),
           nestedArrayOffsets(std::move(literalNestedArrayOffsets)),
           methods(std::move(literalMethods)),
-          metadataReferences(std::move(literalMetadataReferences))
+          metadataReferences(std::move(literalMetadataReferences)),
+          literals(std::move(literals))
     {
     }
 
@@ -204,6 +255,7 @@ struct PhysicalLiteralArray {
     std::vector<uint32_t> nestedArrayOffsets;
     std::vector<PhysicalLiteralMethod> methods;
     std::vector<PhysicalMetadataReference> metadataReferences;
+    std::vector<PhysicalLiteral> literals;
 };
 
 struct PhysicalRequiredStringEntry {

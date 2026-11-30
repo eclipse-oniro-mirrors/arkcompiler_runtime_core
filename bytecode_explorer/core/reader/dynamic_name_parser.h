@@ -20,6 +20,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace panda::bytecode_explorer {
@@ -41,6 +42,11 @@ public:
     static std::optional<ParsedDynamicName> Parse(const std::string &moduleName, const std::string &internalName,
                                                   const std::vector<std::string> &scopeNames);
 };
+
+// Renders the callable display name for one dynamic-name terminal: duplicate counters are
+// dropped, anonymous terminals collapse to "<anonymous>" and bare counters keep a labelled
+// "<anonymous ^N>" form.
+std::string CallableDisplayName(std::string_view name);
 
 }  // namespace panda::bytecode_explorer
 

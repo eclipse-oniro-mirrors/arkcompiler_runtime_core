@@ -27,7 +27,7 @@ import { canonicalMetadataHex, metadataKey } from './metadata-view-model.js';
 import { MetadataView } from './metadata-view.js';
 import { flattenTree, indexStructure } from './tree-model.js';
 import { WorkbenchLayout } from './workbench-layout.js';
-import { loadExecutableWorkbenchViews } from './workbench-selection.js';
+import { loadExecutableWorkbenchViews, retainedExecutableTargets } from './workbench-selection.js';
 import { fetchSessionModels, loadSessionModels, pollSession } from './session-loading.js';
 import { StatisticsView } from './statistics-view.js';
 import { ModuleStatisticsPrefetch } from './module-statistics-prefetch.js';
@@ -427,9 +427,37 @@ function showSemanticNode(node) {
   elements['instruction-count'].textContent = '';
   elements['instruction-body'].replaceChildren();
   elements['instruction-inspector'].textContent = node.executableTargetCount > 1
-    ? `${node.executableTargetCount} executable targets are retained for this entity.`
+    ? `${node.executableTargetCount} executable targets are retained here, starting at ` +
+      `${node.primaryRange?.offset ?? '—'} — search it in METADATA.`
     : 'This semantic node has no directly executable METHOD/CODE backing.';
   setStatus(`${node.kind} selected`);
+}
+
+// Renders the retained-method picker of a multi-target bucket into the
+// instruction-inspector panel, right under its guidance text: one chip per
+// backing METHOD entry, laid out as a wrapping grid. Picking a chip re-enters
+// selectNode with the exact method offset, which routes through the regular
+// executable path instead of this list.
+function renderRetainedTargets(node) {
+  const targets = retainedExecutableTargets(node);
+  if (targets.length === 0) {
+    return;
+  }
+  const list = element('div', 'retained-targets');
+  for (const target of targets) {
+    const row = element('button', 'retained-target-row');
+    row.type = 'button';
+    row.title = `Open the instructions of ${target.name || 'this method'} (${target.offset})`;
+    row.append(
+      element('span', 'retained-target-name', target.name || '<unavailable>'),
+      element('span', 'retained-target-offset', target.offset),
+    );
+    row.addEventListener('click', () => {
+      selectNode(node, { methodOffset: BigInt(target.offset) }).catch(showError);
+    });
+    list.append(row);
+  }
+  elements['instruction-inspector'].append(list);
 }
 
 function renderInstructionInspector(instruction) {
@@ -482,7 +510,7 @@ function renderDisassembly(node, response, preferredPc = null) {
   elements['detail-view'].classList.remove('hidden');
   elements['entity-kicker'].textContent = `${node.kind.toUpperCase()} · ${fn.role.toUpperCase()}`;
   elements['function-name'].textContent = fn.name;
-  elements['internal-name'].textContent = node.internalName || response.target.name;
+  elements['internal-name'].textContent = response.target.name || node.internalName || 'No internal name retained';
   renderOriginBadge(node.origin);
   elements.metrics.replaceChildren(
     metric('METHOD offset', fn.methodOffset), metric('CODE offset', fn.codeOffset),
@@ -683,6 +711,18 @@ async function selectNode(node, {
   }
   if (!node.executable) {
     showNonExecutableNode(node, `${node.kind} “${node.name}” has no executable METHOD/CODE target`);
+    if (!preserveHexSelection) {
+      await hexView.revealRange(fileSelection, fileSelectionSource);
+    }
+    return;
+  }
+
+  // A multi-target bucket keeps every retained method but cannot open one
+  // without a name: the semantic panel lists the backing METHOD entries and
+  // each pick re-enters selectNode with the exact method offset.
+  if (node.executableTargetCount > 1 && methodOffset === null) {
+    showSemanticNode(node);
+    renderRetainedTargets(node);
     if (!preserveHexSelection) {
       await hexView.revealRange(fileSelection, fileSelectionSource);
     }
@@ -1253,5 +1293,10 @@ export async function start() {
   } catch (error) {
     elements['file-name'].textContent = 'ABC opening failed';
     showError(error);
+    // The backend keeps accepting document switches after a failed initial
+    // load, so re-open the entry points and present the landing page: the
+    // user can pick another file instead of being stuck until a restart.
+    setSwitching(false);
+    await showLanding();
   }
 }

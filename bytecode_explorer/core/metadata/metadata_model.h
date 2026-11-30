@@ -24,6 +24,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -115,18 +117,59 @@ inline bool ShouldReplaceMetadataObjectPreview(const MetadataObject &current, co
 
 void MergeMetadataObjectEvidence(MetadataObject *target, const MetadataObject &source);
 
+// One decoded literal of a literal array as served by the detail API. `literal` is the
+// pair index used by literal metadata references, `tag` the stable wire tag name
+// and `value` the rendered payload. `range` covers the entry's own bytes — the
+// tag byte plus its value payload — so the hex view can highlight one row.
+struct MetadataLiteral {
+    uint32_t literal {0U};
+    std::string tag;
+    std::string value;
+    FileRange range;
+};
+
 struct MetadataObjectDetail {
     MetadataObject object;
     std::optional<std::string> value;
     bool valueTruncated {false};
+    std::vector<MetadataLiteral> literals;
+    bool literalsTruncated {false};
 };
+
+// Scales the metadata persistent-memory budget with the ABC file size; defined after
+// MetadataLimits and declared here so MetadataLimits::AdaptiveForFileSize can call it.
+uint64_t AdaptivePersistentBytesForFileSize(uint64_t fileSizeBytes);
 
 struct MetadataLimits {
     static constexpr uint64_t DEFAULT_MAX_PERSISTENT_BYTES = 128U * 1024U * 1024U;
     static constexpr size_t MAX_PREVIEW_BYTES = 512U;
     static constexpr size_t MAX_DETAIL_BYTES = 64U * 1024U;
+    static constexpr size_t MAX_DETAIL_LITERALS = 256U;
     uint64_t maxPersistentBytes {DEFAULT_MAX_PERSISTENT_BYTES};
+
+    // Limits whose persistent budget scales with the ABC file size, so engineering-sized
+    // documents keep a complete catalog instead of degrading to a partial one.
+    static MetadataLimits AdaptiveForFileSize(uint64_t fileSizeBytes)
+    {
+        MetadataLimits limits;
+        limits.maxPersistentBytes = AdaptivePersistentBytesForFileSize(fileSizeBytes);
+        return limits;
+    }
 };
+
+// Catalog estimates for real ABC files expand far past the small-file default, and the
+// expansion density varies widely with the file's entity composition, so a fixed budget
+// truncates engineering-sized documents to a partial catalog. The budget therefore grows
+// with the file size, with the multiplier sized well above the densities observed in
+// practice; only small files keep the fixed default.
+inline uint64_t AdaptivePersistentBytesForFileSize(uint64_t fileSizeBytes)
+{
+    constexpr uint64_t ADAPTIVE_BYTES_PER_FILE_BYTE = 100U;
+    if (fileSizeBytes > std::numeric_limits<uint64_t>::max() / ADAPTIVE_BYTES_PER_FILE_BYTE) {
+        return std::numeric_limits<uint64_t>::max();
+    }
+    return std::max(MetadataLimits::DEFAULT_MAX_PERSISTENT_BYTES, ADAPTIVE_BYTES_PER_FILE_BYTE * fileSizeBytes);
+}
 
 namespace metadata_model_detail {
 
@@ -193,6 +236,25 @@ struct MetadataStringRead {
 };
 
 Result<MetadataStringRead> ReadMetadataString(const panda_file::File &file, uint64_t offset, size_t maxTextBytes);
+
+struct PhysicalLiteral;
+
+// Optional name/look-up hooks used while rendering one literal-array literal. Each
+// resolver maps a file offset to its display text and returns nothing on a miss.
+struct MetadataLiteralResolvers {
+    std::function<std::optional<std::string>(uint32_t)> resolveString;
+    std::function<std::optional<std::string>(uint32_t)> resolveMethod;
+};
+
+// Upper bound for the rendered elements of one inlined run.
+inline constexpr size_t MAX_LITERAL_RUN_ELEMENTS_RENDERED = 16U;
+
+// Stable wire name of a literal tag, for example "STRING" or "ARRAY_I32".
+std::string LiteralTagName(const PhysicalLiteral &literal);
+
+// Renders one literal payload into display text: scalars as literals, strings and
+// methods through the resolvers (with @0x fallbacks), runs as bounded lists.
+std::string RenderLiteralValue(const PhysicalLiteral &literal, const MetadataLiteralResolvers &resolvers);
 
 struct MetadataReference {
     MetadataObjectKey target;

@@ -67,7 +67,8 @@ private:
 
     static std::string SerializeMetadataObjectsPage(const std::string &documentId,
                                                     const MetadataPage<MetadataObject> &page);
-    static std::string SerializeMetadataObjectDetail(const std::string &documentId, const MetadataObjectDetail &detail);
+    static std::string SerializeMetadataObjectDetail(const std::string &documentId, const MetadataObjectDetail &detail,
+                                                     const std::vector<EntityId> &ownerEntityIds);
     static std::string SerializeMetadataReferencesPage(const std::string &documentId, MetadataObjectKey key,
                                                        const MetadataPage<MetadataReference> &page);
 

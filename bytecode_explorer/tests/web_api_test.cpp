@@ -27,6 +27,7 @@
 #include <future>
 #include <iomanip>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -41,9 +42,9 @@ public:
         return WebApi::SerializeMetadataObjectsPage("synthetic-document", page);
     }
 
-    static std::string Detail(const MetadataObjectDetail &detail)
+    static std::string Detail(const MetadataObjectDetail &detail, const std::vector<EntityId> &ownerEntityIds = {})
     {
-        return WebApi::SerializeMetadataObjectDetail("synthetic-document", detail);
+        return WebApi::SerializeMetadataObjectDetail("synthetic-document", detail, ownerEntityIds);
     }
 
     static std::string References(MetadataObjectKey key, const MetadataPage<MetadataReference> &page)
@@ -455,7 +456,7 @@ TEST(WebApiTest, PublishesBoundedMetadataStatusPagesDetailsAndReferences)
     EXPECT_EQ(invalid.Error().Code(), ErrorCode::INVALID_ARGUMENT);
 }
 
-TEST(WebApiTest, PublishesRealLiteralArraysWithoutFabricatingNavigableRanges)
+TEST(WebApiTest, PublishesRealLiteralArraysWithTheirWalkedRanges)
 {
     auto loaded = LoadExplorerDocument(BYTECODE_EXPLORER_STRUCTURE_TEST_ABC);
     ASSERT_TRUE(loaded.HasValue()) << loaded.Error().Message();
@@ -471,8 +472,59 @@ TEST(WebApiTest, PublishesRealLiteralArraysWithoutFabricatingNavigableRanges)
     ASSERT_FALSE(page.at("items").empty());
     for (const auto &item : page.at("items")) {
         EXPECT_EQ(item.at("kind"), "Literal Array");
-        EXPECT_TRUE(item.at("range").is_null());
+        ASSERT_FALSE(item.at("range").is_null());
+        EXPECT_GT(item.at("range").at("size").get<uint64_t>(), 0U);
+        EXPECT_TRUE(IsCanonicalHex(item.at("range").at("offset")));
     }
+}
+
+TEST(WebApiTest, PublishesLiteralArrayDetailLiteralsOnTheObjectRoute)
+{
+    auto loaded = LoadExplorerDocument(BYTECODE_EXPLORER_STRUCTURE_TEST_ABC);
+    ASSERT_TRUE(loaded.HasValue()) << loaded.Error().Message();
+    WebApi api(std::move(loaded.Value()));
+
+    MetadataObjectQuery literalQuery;
+    literalQuery.kind = MetadataKind::LITERAL_ARRAY;
+    literalQuery.limit = 100U;
+    const auto response = api.MetadataObjectsJson(literalQuery);
+    ASSERT_TRUE(response.HasValue()) << response.Error().Message();
+    const auto page = nlohmann::json::parse(response.Value());
+    ASSERT_FALSE(page.at("items").empty());
+    const MetadataObjectKey key {
+        MetadataKind::LITERAL_ARRAY,
+        std::stoull(page.at("items").front().at("key").at("offset").get<std::string>().substr(2U), nullptr, 16U)};
+
+    const auto detailResponse = api.MetadataObjectJson(key);
+    ASSERT_TRUE(detailResponse.HasValue()) << detailResponse.Error().Message();
+    const auto detail = nlohmann::json::parse(detailResponse.Value());
+    ASSERT_TRUE(detail.contains("literals"));
+    ASSERT_TRUE(detail.at("literals").is_array());
+    EXPECT_FALSE(detail.at("literals").empty());
+    for (const auto &literal : detail.at("literals")) {
+        EXPECT_TRUE(literal.at("literal").is_number_unsigned());
+        EXPECT_TRUE(literal.at("tag").is_string());
+        EXPECT_LE(literal.at("tag").get_ref<const std::string &>().size(), 32U);
+        EXPECT_TRUE(literal.at("value").is_string());
+        EXPECT_LE(literal.at("value").get_ref<const std::string &>().size(), MetadataLimits::MAX_DETAIL_BYTES);
+    }
+    EXPECT_TRUE(detail.at("literalsTruncated").is_boolean());
+
+    // The literal list is a literal-array extension: String details never carry it.
+    MetadataObjectQuery stringQuery;
+    stringQuery.kind = MetadataKind::STRING;
+    stringQuery.limit = 1U;
+    const auto stringResponse = api.MetadataObjectsJson(stringQuery);
+    ASSERT_TRUE(stringResponse.HasValue()) << stringResponse.Error().Message();
+    const auto stringPage = nlohmann::json::parse(stringResponse.Value());
+    ASSERT_FALSE(stringPage.at("items").empty());
+    const MetadataObjectKey stringKey {
+        MetadataKind::STRING,
+        std::stoull(stringPage.at("items").front().at("key").at("offset").get<std::string>().substr(2U), nullptr, 16U)};
+    const auto plainResponse = api.MetadataObjectJson(stringKey);
+    ASSERT_TRUE(plainResponse.HasValue()) << plainResponse.Error().Message();
+    const auto plain = nlohmann::json::parse(plainResponse.Value());
+    EXPECT_FALSE(plain.contains("literals"));
 }
 
 TEST(WebApiTest, PublishesUnknownReferenceExtentsAsNull)
@@ -683,6 +735,83 @@ TEST(WebApiTest, MetadataDetailSerializerReceivesAFreshBoundedBudget)
     EXPECT_EQ(json.at("diagnostics").front().get_ref<const std::string &>().size(), MetadataLimits::MAX_PREVIEW_BYTES);
     EXPECT_LE(SumDiagnosticBytes(json), 64U * MetadataLimits::MAX_PREVIEW_BYTES);
     EXPECT_EQ(json.at("key").at("offset"), "0x0");
+}
+
+TEST(WebApiTest, MetadataDetailSerializerPublishesMethodOwnerEntityIdsOnlyForMethods)
+{
+    MetadataObjectDetail method;
+    method.object.key = {MetadataKind::METHOD, 0x48C7U};
+    method.object.preview = "<anonymous>";
+    method.object.entityIds = {1664U, 2740U, 3000U};
+
+    MetadataObjectDetail string;
+    string.object.key = {MetadataKind::STRING, 0xB00U};
+    string.object.preview = "create";
+    string.object.entityIds = {1664U, 2740U};
+
+    const auto methodJson = nlohmann::json::parse(WebApiTestAccess::Detail(method, {2740U}));
+    ASSERT_TRUE(methodJson.contains("ownerEntityIds"));
+    ASSERT_EQ(methodJson.at("ownerEntityIds").size(), 1U);
+    EXPECT_EQ(methodJson.at("ownerEntityIds").front(), "2740");
+
+    // The owner list is a method-only extension: other kinds never carry it.
+    const auto stringJson = nlohmann::json::parse(WebApiTestAccess::Detail(string, {2740U}));
+    EXPECT_FALSE(stringJson.contains("ownerEntityIds"));
+}
+
+TEST(WebApiTest, PublishesMethodDetailOwnerEntityIdsOnTheObjectRoute)
+{
+    auto loaded = LoadExplorerDocument(BYTECODE_EXPLORER_STRUCTURE_TEST_ABC);
+    ASSERT_TRUE(loaded.HasValue()) << loaded.Error().Message();
+    WebApi api(std::move(loaded.Value()));
+
+    MetadataObjectQuery methodQuery;
+    methodQuery.kind = MetadataKind::METHOD;
+    methodQuery.limit = 100U;
+    const auto response = api.MetadataObjectsJson(methodQuery);
+    ASSERT_TRUE(response.HasValue()) << response.Error().Message();
+    const auto page = nlohmann::json::parse(response.Value());
+    ASSERT_FALSE(page.at("items").empty());
+
+    for (const auto &item : page.at("items")) {
+        const MetadataObjectKey key {
+            MetadataKind::METHOD, std::stoull(item.at("key").at("offset").get<std::string>().substr(2U), nullptr, 16U)};
+        const auto detailResponse = api.MetadataObjectJson(key);
+        ASSERT_TRUE(detailResponse.HasValue()) << detailResponse.Error().Message();
+        const auto detail = nlohmann::json::parse(detailResponse.Value());
+        ASSERT_TRUE(detail.contains("ownerEntityIds")) << key.offset;
+        const auto &owners = detail.at("ownerEntityIds");
+        ASSERT_TRUE(owners.is_array());
+        std::set<std::string> associated(detail.at("entityIds").begin(), detail.at("entityIds").end());
+        uint64_t previous = 0U;
+        bool first = true;
+        for (const auto &owner : owners) {
+            const auto &id = owner.get_ref<const std::string &>();
+            EXPECT_TRUE(id.find_first_not_of("0123456789") == std::string::npos) << key.offset;
+            // Owners are a subset of the visible association list and keep its ascending order.
+            EXPECT_TRUE(associated.count(id) > 0U) << key.offset;
+            const auto value = std::stoull(id);
+            EXPECT_TRUE(first || value > previous) << key.offset;
+            previous = value;
+            first = false;
+        }
+    }
+
+    // The owner list is a method-only extension: String details never carry it.
+    MetadataObjectQuery stringQuery;
+    stringQuery.kind = MetadataKind::STRING;
+    stringQuery.limit = 1U;
+    const auto stringResponse = api.MetadataObjectsJson(stringQuery);
+    ASSERT_TRUE(stringResponse.HasValue()) << stringResponse.Error().Message();
+    const auto stringPage = nlohmann::json::parse(stringResponse.Value());
+    ASSERT_FALSE(stringPage.at("items").empty());
+    const MetadataObjectKey stringKey {
+        MetadataKind::STRING,
+        std::stoull(stringPage.at("items").front().at("key").at("offset").get<std::string>().substr(2U), nullptr, 16U)};
+    const auto plainResponse = api.MetadataObjectJson(stringKey);
+    ASSERT_TRUE(plainResponse.HasValue()) << plainResponse.Error().Message();
+    const auto plain = nlohmann::json::parse(plainResponse.Value());
+    EXPECT_FALSE(plain.contains("ownerEntityIds"));
 }
 
 TEST(WebApiTest, StructureSerializationHonorsCancellationBeforeCachedOrUncachedResponses)

@@ -17,6 +17,7 @@
 
 #include "core/index/structure_index.h"
 #include "core/model/physical_program.h"
+#include "core/reader/dynamic_name_parser.h"
 
 #include "libpandafile/file-inl.h"
 #include "libpandafile/method_data_accessor-inl.h"
@@ -454,6 +455,22 @@ Result<std::pair<uint64_t, uint32_t>> ReadMutf8LengthPrefix(const panda_file::Fi
 
 }  // namespace
 
+// Renders a method preview from the raw physical name when no semantic structure name is
+// available (unclassified batch members): the terminal segment behind the last '.' or '#'
+// separator that is present, then through the shared callable display rules. A missing
+// separator kind must not fall through to npos: max() would let one absent kind swallow the
+// other and leak the whole raw name. Declared at outer scope (like ReadMetadataString below)
+// so tests can pin these forms: the anonymous build helpers have internal linkage.
+std::string MethodPreviewText(std::string_view name)
+{
+    auto separator = name.rfind('.');
+    const auto hash = name.rfind('#');
+    if (hash != std::string_view::npos && (separator == std::string_view::npos || hash > separator)) {
+        separator = hash;
+    }
+    return CallableDisplayName(separator == std::string_view::npos ? name : name.substr(separator + 1U));
+}
+
 Result<MetadataStringRead> ReadMetadataString(const panda_file::File &file, uint64_t offset, size_t maxTextBytes);
 
 // Shared state for the ordered MetadataCatalog build pipeline. The inputs, the working
@@ -679,7 +696,7 @@ void AddDiagnostic(CatalogBuilderContext *context, std::string message)
         return;
     }
     const auto oldCapacity = context->Diagnostics().capacity();
-    // Keep one charged slot available for the mandatory Partial control diagnostic.
+    // Keep one charged literal available for the mandatory Partial control diagnostic.
     const auto newCapacity = NextVectorCapacity(oldCapacity, context->Diagnostics().size() + 2U);
     const auto capacityCost = (newCapacity - oldCapacity) * sizeof(std::string);
     const auto oldBufferWorking = newCapacity == oldCapacity ? 0U : oldCapacity * sizeof(std::string);
@@ -785,7 +802,11 @@ void PopulateEntities(CatalogBuilderContext *context)
     for (const auto *node : nodes) {
         for (const auto &backing : node->backing) {
             const PhysicalBackingKey key {backing.kind, backing.range.offset};
-            AddBackingEntity(context, key, node->id, node->VisibleName());
+            // Batch containers for unclassified methods carry the batch label as their visible
+            // name, which must not stand in for a member method's own identity in the catalog.
+            const bool semanticName =
+                backing.kind != PhysicalEntityKind::METHOD || node->role != EntityRole::ABC_INTERNAL;
+            AddBackingEntity(context, key, node->id, semanticName ? node->VisibleName() : std::string {});
             if (backing.kind == PhysicalEntityKind::METHOD) {
                 AddMethodEntity(context, backing.range.offset, node->id);
             }
@@ -896,8 +917,9 @@ std::optional<Status> AddMethodObject(CatalogBuilderContext *context, uint32_t o
     static const std::vector<EntityId> EMPTY;
     const auto backing = context->entitiesByBacking.find(backingKey);
     const auto &entityIds = backing == context->entitiesByBacking.end() ? EMPTY : backing->second.entityIds;
-    const auto &preview =
-        backing == context->entitiesByBacking.end() || backing->second.preview.empty() ? name : backing->second.preview;
+    const auto &preview = backing == context->entitiesByBacking.end() || backing->second.preview.empty()
+                              ? MethodPreviewText(name)
+                              : backing->second.preview;
     (void)AddObject(context, {{MetadataKind::METHOD, offset}, range, preview, false, MetadataOrigin::INDEX, entityIds});
     return std::nullopt;
 }
@@ -1028,6 +1050,133 @@ void AddLiteralMethods(CatalogBuilderContext *context, const PhysicalLiteralArra
     }
 }
 
+// Reports whether the literal is an inlined element run.
+bool IsRunLiteral(const PhysicalLiteral &literal)
+{
+    switch (literal.tag) {
+        case PhysicalLiteralTag::ARRAY_U1:
+        case PhysicalLiteralTag::ARRAY_U8:
+        case PhysicalLiteralTag::ARRAY_I8:
+        case PhysicalLiteralTag::ARRAY_U16:
+        case PhysicalLiteralTag::ARRAY_I16:
+        case PhysicalLiteralTag::ARRAY_U32:
+        case PhysicalLiteralTag::ARRAY_I32:
+        case PhysicalLiteralTag::ARRAY_U64:
+        case PhysicalLiteralTag::ARRAY_I64:
+        case PhysicalLiteralTag::ARRAY_F32:
+        case PhysicalLiteralTag::ARRAY_F64:
+        case PhysicalLiteralTag::ARRAY_STRING:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Reports whether the literal records a method-family reference.
+bool IsMethodLiteral(const PhysicalLiteral &literal)
+{
+    switch (literal.tag) {
+        case PhysicalLiteralTag::METHOD:
+        case PhysicalLiteralTag::GENERATORMETHOD:
+        case PhysicalLiteralTag::ASYNCGENERATORMETHOD:
+        case PhysicalLiteralTag::GETTER:
+        case PhysicalLiteralTag::SETTER:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Reports whether the literals form an es2abc object template: alternating string
+// keys and values with at least one non-string value. Flat string tables (for
+// example lexical-environment name lists) are deliberately not treated as
+// key-value pairs.
+bool IsObjectTemplate(const PhysicalLiteralArray &literal)
+{
+    if (literal.literals.size() < 4U || (literal.literals.size() % 2U) != 0U) {
+        return false;
+    }
+    bool sawNonStringValue = false;
+    for (size_t pair = 0U; pair < literal.literals.size(); pair += 2U) {
+        const auto &key = literal.literals[pair];
+        const auto &value = literal.literals[pair + 1U];
+        if (IsRunLiteral(key) || IsRunLiteral(value) || key.tag != PhysicalLiteralTag::STRING ||
+            key.literal != static_cast<uint32_t>(2U * pair)) {
+            return false;
+        }
+        if (value.tag != PhysicalLiteralTag::STRING) {
+            sawNonStringValue = true;
+        }
+    }
+    return sawNonStringValue;
+}
+
+// Builds the catalog preview of one literal array from its decoded literals. The
+// object-template rendering needs key strings, which the shared value renderer
+// resolves through the same deduplicating decoder the reference pass uses.
+struct LiteralArrayPreview {
+    std::string text;
+    bool truncated {false};
+};
+
+// Object templates alternate string keys and values; the preview mirrors the source
+// object literal as a single-line mapping.
+std::string RenderObjectTemplateText(const PhysicalLiteralArray &literal, const MetadataLiteralResolvers &resolvers)
+{
+    std::string text = "{";
+    for (size_t pair = 0U; pair < literal.literals.size(); pair += 2U) {
+        if (pair != 0U) {
+            text += ", ";
+        }
+        const auto key = resolvers.resolveString(literal.literals[pair].value);
+        text += key.has_value() ? "'" + *key + "'" : RenderLiteralValue(literal.literals[pair], resolvers);
+        text += ": ";
+        text += RenderLiteralValue(literal.literals[pair + 1U], resolvers);
+    }
+    text += "}";
+    return text;
+}
+
+LiteralArrayPreview MakeLiteralArrayPreview(CatalogBuilderContext *context, const PhysicalLiteralArray &literal)
+{
+    if (literal.literals.empty()) {
+        return {"literal array", false};
+    }
+    MetadataLiteralResolvers resolvers;
+    resolvers.resolveString = [context](uint32_t offset) -> std::optional<std::string> {
+        const auto index = DecodeString(context, offset, false, MetadataOrigin::LITERAL);
+        if (!index.has_value()) {
+            return std::nullopt;
+        }
+        return context->Objects()[*index].preview;
+    };
+    if (IsObjectTemplate(literal)) {
+        const std::string text = RenderObjectTemplateText(literal, resolvers);
+        return {text, text.size() > MetadataLimits::MAX_PREVIEW_BYTES};
+    }
+    const auto &first = literal.literals.front();
+    if (first.tag == PhysicalLiteralTag::STRING) {
+        size_t methodCount = 0U;
+        for (const auto &literal : literal.literals) {
+            if (IsMethodLiteral(literal)) {
+                ++methodCount;
+            }
+        }
+        if (methodCount != 0U) {
+            const auto name = resolvers.resolveString(first.value);
+            std::string text = name.has_value() ? "'" + *name + "'" : RenderLiteralValue(first, resolvers);
+            text += " (" + std::to_string(methodCount) + " methods)";
+            return {text, text.size() > MetadataLimits::MAX_PREVIEW_BYTES};
+        }
+    }
+    for (const auto &literal : literal.literals) {
+        if (IsRunLiteral(literal)) {
+            return {std::to_string(literal.value) + " elements", false};
+        }
+    }
+    return {std::to_string(literal.valueCount / 2U) + " pairs", false};
+}
+
 // Adds the literal-array objects and their referenced methods. Records a terminal fatal
 // error when a literal array range is invalid so the caller can fail the build.
 void AddLiteralArrays(CatalogBuilderContext *context)
@@ -1042,10 +1191,11 @@ void AddLiteralArrays(CatalogBuilderContext *context)
         const auto backing = context->entitiesByBacking.find({PhysicalEntityKind::LITERAL_ARRAY, literal.range.offset});
         const auto &entityIds = backing == context->entitiesByBacking.end() ? EMPTY : backing->second.entityIds;
         const auto navigableRange = literal.range.size == 0U ? std::nullopt : std::make_optional(literal.range);
+        const auto preview = MakeLiteralArrayPreview(context, literal);
         (void)AddObject(context, {{MetadataKind::LITERAL_ARRAY, literal.range.offset},
                                   navigableRange,
-                                  "literal array",
-                                  false,
+                                  preview.text,
+                                  preview.truncated,
                                   MetadataOrigin::INDEX,
                                   entityIds});
         if (context->stopOptionalEvidence) {

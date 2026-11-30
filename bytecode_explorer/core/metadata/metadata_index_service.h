@@ -144,6 +144,8 @@ private:
     MetadataPage<MetadataObject> CollectObjectPage(const MetadataObjectQuery &query, size_t startIndex) const;
     MetadataPage<MetadataReference> CollectReferencePage(const MetadataObjectKey &key, size_t limit,
                                                          size_t startIndex) const;
+    std::optional<panda::bytecode_explorer::Status> AttachLiteralArrayDetail(MetadataObjectDetail *detail,
+                                                                             uint64_t arrayOffset) const;
     bool IsReferenceOverridden(const MetadataReference &reference) const;
     void StagePublishedBatch(MetadataIndexBatch *batch,
                              std::map<MetadataObjectKey, MetadataObject, ObjectKeyLess> *stagedObjects,

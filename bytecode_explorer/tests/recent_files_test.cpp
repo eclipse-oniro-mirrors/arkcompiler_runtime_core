@@ -90,6 +90,27 @@ TEST_F(RecentFilesTest, RerecordingMovesAnEntryToTheFront)
     EXPECT_EQ(entries[1].path, second);
 }
 
+TEST_F(RecentFilesTest, ListsEntriesWithUtf8OnlyNames)
+{
+    // One CJK character: valid UTF-8 with an odd byte count, which multibyte
+    // code pages such as GBK reject. The existence check must convert through
+    // UTF-8 so such entries stay listed instead of throwing or being dropped.
+    const std::string name = "\xe7\x94\xb2.abc";
+    {
+        std::ofstream output(std::filesystem::u8path(name), std::ios::binary | std::ios::trunc);
+        output << "recent";
+    }
+    created_.push_back(name);
+    RecentFiles recents(storage_);
+
+    recents.Record(name);
+
+    const auto entries = recents.List();
+    ASSERT_EQ(entries.size(), 1U);
+    EXPECT_EQ(entries[0].path, name);
+    EXPECT_EQ(entries[0].fileName, name);
+}
+
 TEST_F(RecentFilesTest, CapsTheListAtEightEntries)
 {
     // Recording more paths than RecentFiles::MAX_ENTRIES forces the oldest ones out.

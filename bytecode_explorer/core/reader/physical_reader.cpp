@@ -758,7 +758,10 @@ void ReadOneClassRecord(const panda_file::File &file, uint32_t offset, PhysicalP
     AddPhysicalReference(&program->metadataReferences, PhysicalMetadataTargetKind::STRING, offset,
                          PhysicalMetadataReferenceKind::RECORD_NAME, FileRange {record.offset, record.size},
                          std::nullopt, 0U, record.name);
-    record.isModule = record.isArkTs && moduleOffsets.hasModuleData;
+    // A record that declares module data is a module, regardless of its source language:
+    // merge ABCs may contain ECMAScript/TypeScript/JavaScript modules whose module data
+    // must be excluded from literal-array walking (see LiteralArrayReader::Read).
+    record.isModule = moduleOffsets.hasModuleData;
     if (record.isModule && moduleOffsets.scopeNamesOffset != 0U) {
         ReadScopeNames(file, moduleOffsets.scopeNamesOffset, &record.scopeNames, &program->metadataReferences,
                        record.name);

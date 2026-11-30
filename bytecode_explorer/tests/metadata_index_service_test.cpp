@@ -410,6 +410,60 @@ TEST(MetadataIndexServiceTest, ObjectQueryFoldsAsciiOnlyAndEnforcesBounds)
     EXPECT_TRUE(service->QueryObjects(oversizedQuery).HasValue());
 }
 
+TEST(MetadataIndexServiceTest, ObjectQueryMatchesHexadecimalOffsetsExactly)
+{
+    auto loaded = LoadFixture();
+    auto service = MetadataIndexService::CreateForTesting(
+        loaded.metadata, {{0x100U, 1U}}, [](uint64_t offset, const CancellationToken &) {
+            return MakeDisassembly(offset, {{IdOperandKind::STRING, IdResolutionMode::INDEX, 1U, 0xB00U, "create"}});
+        });
+    ASSERT_TRUE(service->Start());
+    service->WaitForIdleForTesting();
+
+    // A 0x-prefixed query reaches the object by its address.
+    MetadataObjectQuery byOffset;
+    byOffset.query = "0xb00";
+    auto offsetPage = service->QueryObjects(byOffset);
+    ASSERT_TRUE(offsetPage.HasValue()) << offsetPage.Error().Message();
+    ASSERT_EQ(offsetPage.Value().items.size(), 1U);
+    EXPECT_EQ(offsetPage.Value().items.front().key.offset, 0xB00U);
+    EXPECT_EQ(offsetPage.Value().items.front().key.kind, MetadataKind::STRING);
+
+    // The prefix and digits fold case-insensitively.
+    MetadataObjectQuery upperOffset = byOffset;
+    upperOffset.query = "0XB00";
+    auto upperPage = service->QueryObjects(upperOffset);
+    ASSERT_TRUE(upperPage.HasValue()) << upperPage.Error().Message();
+    ASSERT_EQ(upperPage.Value().items.size(), 1U);
+    EXPECT_EQ(upperPage.Value().items.front().key.offset, 0xB00U);
+
+    // The kind filter still combines with the address.
+    MetadataObjectQuery stringAtOffset = byOffset;
+    stringAtOffset.kind = MetadataKind::STRING;
+    auto stringPage = service->QueryObjects(stringAtOffset);
+    ASSERT_TRUE(stringPage.HasValue()) << stringPage.Error().Message();
+    ASSERT_EQ(stringPage.Value().items.size(), 1U);
+
+    MetadataObjectQuery methodAtOffset = byOffset;
+    methodAtOffset.kind = MetadataKind::METHOD;
+    auto methodPage = service->QueryObjects(methodAtOffset);
+    ASSERT_TRUE(methodPage.HasValue()) << methodPage.Error().Message();
+    EXPECT_TRUE(methodPage.Value().items.empty());
+
+    // Malformed or out-of-range values stay plain text queries.
+    MetadataObjectQuery malformed = byOffset;
+    malformed.query = "0xzz";
+    auto malformedPage = service->QueryObjects(malformed);
+    ASSERT_TRUE(malformedPage.HasValue()) << malformedPage.Error().Message();
+    EXPECT_TRUE(malformedPage.Value().items.empty());
+
+    MetadataObjectQuery overflow = byOffset;
+    overflow.query = "0xfffffffffffffffff";
+    auto overflowPage = service->QueryObjects(overflow);
+    ASSERT_TRUE(overflowPage.HasValue()) << overflowPage.Error().Message();
+    EXPECT_TRUE(overflowPage.Value().items.empty());
+}
+
 TEST(MetadataIndexServiceTest, RevisionChangeMakesObjectCursorStale)
 {
     auto loaded = LoadFixture();
@@ -596,6 +650,42 @@ TEST(MetadataIndexServiceTest, StringDetailReadsFromTheDocumentOutsideTheStoreLo
     ASSERT_TRUE(detail.Value().value.has_value());
     EXPECT_EQ(*detail.Value().value, "create");
     EXPECT_LE(detail.Value().value->size(), MetadataLimits::MAX_DETAIL_BYTES);
+}
+
+TEST(MetadataIndexServiceTest, LiteralArrayDetailDecodesLiteralsWithResolvedNames)
+{
+    auto loaded = LoadFixture();
+    const auto found =
+        std::find_if(loaded.metadata->Objects().begin(), loaded.metadata->Objects().end(), [](const auto &object) {
+            return object.key.kind == MetadataKind::LITERAL_ARRAY &&
+                   object.preview.find(" methods)") != std::string::npos;
+        });
+    ASSERT_NE(found, loaded.metadata->Objects().end());
+    auto service = MetadataIndexService::Create(loaded.document, loaded.methods, loaded.metadata);
+    ASSERT_NE(service, nullptr);
+    ASSERT_TRUE(service->Start());
+    service->WaitForIdleForTesting();
+    EXPECT_EQ(service->Status().phase, MetadataIndexPhase::READY);
+
+    auto detail = service->QueryObject(found->key);
+
+    ASSERT_TRUE(detail.HasValue()) << detail.Error().Message();
+    ASSERT_FALSE(detail.Value().literals.empty());
+    EXPECT_FALSE(detail.Value().literalsTruncated);
+    bool sawStringLiteral = false;
+    bool sawMethodLiteral = false;
+    for (size_t index = 0U; index < detail.Value().literals.size(); ++index) {
+        const auto &literal = detail.Value().literals[index];
+        // Literal numbers follow the pair stepping the reference walk reports.
+        EXPECT_EQ(literal.literal, 2U * static_cast<uint32_t>(index));
+        EXPECT_FALSE(literal.tag.empty());
+        EXPECT_FALSE(literal.value.empty());
+        sawStringLiteral = sawStringLiteral || literal.tag == "STRING";
+        sawMethodLiteral = sawMethodLiteral || literal.tag == "METHOD";
+    }
+    // The class literal array carries its name string and its method list.
+    EXPECT_TRUE(sawStringLiteral);
+    EXPECT_TRUE(sawMethodLiteral);
 }
 
 TEST(MetadataIndexServiceTest, PartialBaseCatalogKeepsPartialTerminalState)

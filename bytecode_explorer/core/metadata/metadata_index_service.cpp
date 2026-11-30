@@ -15,6 +15,7 @@
 
 #include "core/metadata/metadata_index_service.h"
 #include "core/metadata/metadata_model.h"
+#include "core/reader/literal_array_reader.h"
 
 #include <algorithm>
 #include <charconv>
@@ -23,6 +24,7 @@
 #include <limits>
 #include <mutex>
 #include <sstream>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -501,13 +503,48 @@ void MergeStagedIntoDynamic(StagedMap &staged, DynamicMap *dynamic)
     }
 }
 
+// Parses a canonical 0x-prefixed hexadecimal offset. Returns false unless the
+// whole text is one 64-bit value, so malformed queries stay plain text.
+bool TryParseHexOffset(std::string_view text, uint64_t *value)
+{
+    if (text.size() < 3U || text.size() > 18U || text[0] != '0' || (text[1] != 'x' && text[1] != 'X')) {
+        return false;
+    }
+    uint64_t parsed = 0U;
+    for (size_t index = 2U; index < text.size(); ++index) {
+        const auto digit = static_cast<unsigned char>(text[index]);
+        uint64_t nibble;
+        if (digit >= '0' && digit <= '9') {
+            nibble = static_cast<uint64_t>(digit - '0');
+        } else if (digit >= 'a' && digit <= 'f') {
+            nibble = static_cast<uint64_t>(digit - 'a') + 10U;
+        } else if (digit >= 'A' && digit <= 'F') {
+            nibble = static_cast<uint64_t>(digit - 'A') + 10U;
+        } else {
+            return false;
+        }
+        if (parsed > (std::numeric_limits<uint64_t>::max() - nibble) / 16U) {
+            return false;
+        }
+        parsed = parsed * 16U + nibble;
+    }
+    *value = parsed;
+    return true;
+}
+
 // Reports whether a candidate object matches the query's kind filter and case-insensitive text.
+// A 0x-prefixed query also matches the object's file offset exactly, so any
+// object stays reachable from the search box by its address.
 bool MatchesObjectQuery(const MetadataObjectKey &key, const std::string &preview, const MetadataObjectQuery &query)
 {
     if (query.kind.has_value() && key.kind != *query.kind) {
         return false;
     }
-    return ContainsAsciiInsensitive(preview, query.query);
+    if (ContainsAsciiInsensitive(preview, query.query)) {
+        return true;
+    }
+    uint64_t offset = 0U;
+    return TryParseHexOffset(query.query, &offset) && key.offset == offset;
 }
 
 // Appends the merged object to the page when it matches the query and the page window allows it,
@@ -940,6 +977,48 @@ Result<MetadataPage<MetadataObject>> MetadataIndexService::QueryObjects(const Me
     return Result<MetadataPage<MetadataObject>>::Success(std::move(page));
 }
 
+// Assembles the literal-array-only slot list: the shared reader walks the array once
+// more and every rendered slot resolves its string/method references through the
+// catalog. Returns the failure status when the walk cannot complete.
+std::optional<panda::bytecode_explorer::Status> MetadataIndexService::AttachLiteralArrayDetail(
+    MetadataObjectDetail *detail, uint64_t arrayOffset) const
+{
+    if (document_ == nullptr) {
+        return panda::bytecode_explorer::Status(ErrorCode::BACKEND_ERROR,
+                                                "Metadata literal array detail requires an ABC document");
+    }
+    try {
+        const auto literal = LiteralArrayReader::ReadSingle(document_->File(), static_cast<uint32_t>(arrayOffset));
+        MetadataLiteralResolvers resolvers;
+        resolvers.resolveString = [this](uint32_t offset) -> std::optional<std::string> {
+            const auto text = ReadMetadataString(document_->File(), offset, MetadataLimits::MAX_PREVIEW_BYTES);
+            if (!text.HasValue()) {
+                return std::nullopt;
+            }
+            return text.Value().text;
+        };
+        resolvers.resolveMethod = [this](uint32_t offset) -> std::optional<std::string> {
+            const auto *method = catalog_->Find({MetadataKind::METHOD, offset});
+            if (method == nullptr) {
+                return std::nullopt;
+            }
+            return method->preview;
+        };
+        const auto rendered = std::min(literal.literals.size(), MetadataLimits::MAX_DETAIL_LITERALS);
+        detail->literalsTruncated = literal.literals.size() > MetadataLimits::MAX_DETAIL_LITERALS;
+        detail->literals.reserve(rendered);
+        for (size_t index = 0U; index < rendered; ++index) {
+            detail->literals.push_back({literal.literals[index].literal, LiteralTagName(literal.literals[index]),
+                                        RenderLiteralValue(literal.literals[index], resolvers),
+                                        literal.literals[index].range});
+        }
+    } catch (const std::exception &error) {
+        return panda::bytecode_explorer::Status(ErrorCode::BACKEND_ERROR,
+                                                std::string("Literal array detail failed: ") + error.what());
+    }
+    return std::nullopt;
+}
+
 Result<MetadataObjectDetail> MetadataIndexService::QueryObject(const MetadataObjectKey &key) const
 {
     MetadataObjectDetail detail;
@@ -968,6 +1047,12 @@ Result<MetadataObjectDetail> MetadataIndexService::QueryObject(const MetadataObj
         }
         detail.value = std::move(value.Value().text);
         detail.valueTruncated = value.Value().truncated;
+    }
+    if (key.kind == MetadataKind::LITERAL_ARRAY) {
+        const auto failure = AttachLiteralArrayDetail(&detail, key.offset);
+        if (failure.has_value()) {
+            return Result<MetadataObjectDetail>::Failure(*failure);
+        }
     }
     return Result<MetadataObjectDetail>::Success(std::move(detail));
 }
