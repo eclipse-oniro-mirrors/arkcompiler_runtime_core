@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -79,7 +79,7 @@ int CloseArchiveFile(ZipArchiveHandle &handle)
 
 int GetGlobalFileInfo(ZipArchiveHandle &handle, GlobalStat *gstat)
 {
-    int err = unzGetGlobalInfo(handle, &gstat->ginfo);
+    int err = unzGetGlobalInfo64(handle, &gstat->ginfo);
     if (err != UNZ_OK) {
         LOG(ERROR, ZIPARCHIVE) << "GetGlobalFileInfo with error: " << err;
         return ZIPARCHIVE_ERR;
@@ -109,7 +109,7 @@ int LocateFile(ZipArchiveHandle &handle, const char *filename)
 
 int GetCurrentFileInfo(ZipArchiveHandle &handle, EntryFileStat *entry)
 {
-    int err = unzGetCurrentFileInfo(handle, &entry->fileStat, nullptr, 0, nullptr, 0, nullptr, 0);
+    int err = unzGetCurrentFileInfo64(handle, &entry->fileStat, nullptr, 0, nullptr, 0, nullptr, 0);
     if (err != UNZ_OK) {
         LOG(ERROR, ZIPARCHIVE) << "unzGetCurrentFileInfo failed!";
         return ZIPARCHIVE_ERR;
@@ -129,7 +129,7 @@ int OpenCurrentFile(ZipArchiveHandle &handle)
 
 void GetCurrentFileOffset(ZipArchiveHandle &handle, EntryFileStat *entry)
 {
-    entry->offset = static_cast<uint32_t>(unzGetCurrentFileZStreamPos64(handle));
+    entry->offset = unzGetCurrentFileZStreamPos64(handle);
 }
 
 int CloseCurrentFile(ZipArchiveHandle &handle)

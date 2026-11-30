@@ -518,7 +518,7 @@ public:
     static std::unique_ptr<const File> OpenFromMemory(os::mem::ConstBytePtr &&ptr, std::string_view filename);
 
     static std::unique_ptr<const File> OpenUncompressedArchive(int fd, const std::string_view &filename, size_t size,
-                                                               uint32_t offset, OpenMode openMode = READ_ONLY);
+                                                               uint64_t offset, OpenMode openMode = READ_ONLY);
 
     void SetClassHashTable(ark::Span<const ark::panda_file::EntityPairHeader> classHashTable) const
     {
