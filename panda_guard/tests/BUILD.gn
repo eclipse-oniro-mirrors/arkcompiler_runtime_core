@@ -12,6 +12,7 @@
 # limitations under the License.
 
 import("//arkcompiler/runtime_core/ark_config.gni")
+import("//build/config/components/ets_frontend/es2abc_config.gni")
 import("$ark_root/tests/test_helper.gni")
 
 panda_guard_test_configs = [ "$ark_root/panda_guard:panda_guard_public_config" ]
@@ -29,6 +30,59 @@ action("update_unittest_config") {
   outputs = [ "${target_out_dir}/panda_guard_unittest_json_update" ]
 }
 
+module_reference_fixtures = [
+  {
+    name = "local"
+    modules = [
+      "entry",
+      "provider",
+      "bridge",
+      "kept",
+    ]
+  },
+  {
+    name = "extended"
+    modules = [
+      "entry",
+      "provider",
+      "bridge",
+      "kept",
+      "added",
+    ]
+  },
+  {
+    name = "external"
+    modules = [ "external" ]
+  },
+]
+
+foreach(fixture, module_reference_fixtures) {
+  es2abc_gen_abc("gen_module_references_${fixture.name}_abc") {
+    manifest = "$target_out_dir/module_references_${fixture.name}.txt"
+    abc = "$target_out_dir/module_references_${fixture.name}.abc"
+    entries = []
+    in_puts = [ manifest ]
+    foreach(module, fixture.modules) {
+      package = "library"
+      if (module == "kept") {
+        package = "stable"
+      }
+      source = "module_references/$module.js"
+      source_path = rebase_path(source)
+      entries += [ "$source_path;&$package/$module&1.0.0;esm;src/$module.js;$package;false;js" ]
+      in_puts += [ source ]
+    }
+    write_file(manifest, entries)
+    src_js = "@" + rebase_path(manifest)
+    dst_file = rebase_path(abc)
+    extra_args = [
+      "--module",
+      "--merge-abc",
+    ]
+    out_puts = [ abc ]
+  }
+}
+
 host_unittest_action("PandaGuardUnitTest") {
   module_out_path = "$ark_root"
   sources = [
@@ -37,13 +91,14 @@ host_unittest_action("PandaGuardUnitTest") {
     "unittest/guard_context_test.cpp",
     "unittest/guard_name_cache_test.cpp",
     "unittest/guard_options_test.cpp",
+    "unittest/module_references_test.cpp",
     "unittest/name_generator_test.cpp",
     "unittest/remove_console_log_test.cpp",
     "unittest/string_util_test.cpp",
     "unittest/this_property_test.cpp",
     "util/test_util.cpp",
   ]
-  include_dirs = panda_guard_include_dirs
+  include_dirs = panda_guard_include_dirs + [ "$ark_root/abc2program" ]
   configs = panda_guard_test_configs
   configs += [
     "$ark_root:ark_config",
@@ -56,7 +111,12 @@ host_unittest_action("PandaGuardUnitTest") {
   unit_test_dir = rebase_path("$ark_root/panda_guard/tests/unittest/")
   defines = [ "PANDA_GUARD_UNIT_TEST_DIR=\"${unit_test_dir}/\"" ]
 
+  abc_dir = rebase_path(target_out_dir, root_build_dir)
+  defines += [ "PANDA_GUARD_MODULE_ABC_DIR=\"${abc_dir}/\"" ]
   deps += [ ":update_unittest_config" ]
+  foreach(fixture, module_reference_fixtures) {
+    deps += [ ":gen_module_references_${fixture.name}_abc" ]
+  }
 
   external_deps = [ sdk_libc_secshared_dep ]
   if (enable_hilog) {
