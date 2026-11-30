@@ -65,9 +65,32 @@
 #include "plugins/ets/runtime/ets_object_state_table.h"
 #include "libarkbase/taskmanager/task_manager.h"
 
+#if defined(PANDA_TARGET_OHOS)
+// NOLINTBEGIN(readability-identifier-naming, readability-redundant-declaration)
+// Weak because the host napi library may predate this export, in which case the idle GC
+// is silently disabled
+int __attribute__((weak)) napi_register_arkts_sta_idle_observer(void (*observer)(bool, int64_t, int64_t));
+// NOLINTEND(readability-identifier-naming, readability-redundant-declaration)
+#endif
+
 namespace ark::ets {
 
 namespace {
+
+#if defined(PANDA_TARGET_OHOS)
+static void IdleNotifyCallback(bool isIdleStart, int64_t timestamp, int64_t sleepTime)
+{
+    auto *runtime = Runtime::GetCurrent();
+    if (UNLIKELY(runtime == nullptr)) {
+        return;
+    }
+    auto *pandaVm = runtime->GetPandaVM();
+    if (UNLIKELY(pandaVm == nullptr)) {
+        return;
+    }
+    static_cast<PandaEtsVM *>(pandaVm)->NotifyIdleState(isIdleStart, timestamp, sleepTime);
+}
+#endif  // PANDA_TARGET_OHOS
 
 constexpr size_t COROUTINE_DUMP_LOG_CHUNK_SIZE = 768U;
 constexpr uint8_t MUTF8_CONTINUATION_MASK = 0xC0U;
@@ -286,7 +309,7 @@ void PandaEtsVM::InitializeANI(const RuntimeOptions &options)
 
 // CC-OFFNXT(G.FUD.05) solid logic
 PandaEtsVM::PandaEtsVM(Runtime *runtime, const RuntimeOptions &options, mem::MemoryManager *mm)
-    : ani_vm {ani::GetVMAPI()}, runtime_(runtime), mm_(mm)
+    : ani_vm {ani::GetVMAPI()}, runtime_(runtime), mm_(mm), idleGcBaselineListener_(this)
 {
     ASSERT(runtime_ != nullptr);
     ASSERT(mm_ != nullptr);
@@ -596,6 +619,11 @@ void PandaEtsVM::PostZygoteFork()
 
 void PandaEtsVM::PostForkStart()
 {
+#if defined(PANDA_TARGET_OHOS)
+    if (napi_register_arkts_sta_idle_observer != nullptr) {
+        napi_register_arkts_sta_idle_observer(&IdleNotifyCallback);
+    }
+#endif
     // Add a delay GCTask.
     if ((!Runtime::GetCurrent()->IsZygote()) && (!mm_->GetGC()->GetSettings()->RunGCInPlace()) &&
         (mm_->GetGC()->GetSettings()->UseTaskManagerForGC())) {
@@ -606,8 +634,9 @@ void PandaEtsVM::PostForkStart()
         originSize_ = mm_->GetGC()->AdjustStartupLimit(startupLimit);
         // Begin the restrain before publishing the fork state, so an early callback observes the ON_STARTUP phase
         mm_->GetGCTrigger()->BeginStartupRestrain();
-        // Set the flag after origin_size_ is saved: the store publishes the armed startup state
-        // to the cold-start callback thread
+        // Atomic with relaxed order reason: data race with the idle trigger check on the event loop
+        // thread, no ordering constraints required
+        isStartupRestrainActive_.store(true, std::memory_order_relaxed);
         isPostFork_ = true;
         // Fallback: ease the startup GC restrain if no cold-start-finished event arrives in time
         [[maybe_unused]] auto waiterId = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
@@ -648,7 +677,162 @@ void PandaEtsVM::NotifyStartupFinished()
         PostForkEnd();
     }
     mm_->GetGCTrigger()->FinishStartupRestrain();
+    // Atomic with relaxed order reason: data race with the idle trigger check on the event loop
+    // thread, no ordering constraints required
+    isStartupRestrainActive_.store(false, std::memory_order_relaxed);
     GetGC()->AddGCTask(false, MakePandaUnique<GCTask>(GCTaskCause::STARTUP_COMPLETE_CAUSE));
+}
+
+void PandaEtsVM::NotifyIdleState(bool isIdleStart, int64_t timestamp, int64_t sleepTime)
+{
+    if (!isIdleStart) {
+        if (idleStartMs_ != 0) {
+            idleDurationsMs_[idleSamplePos_] = timestamp - idleStartMs_;
+            idleSamplePos_ = (idleSamplePos_ + 1) % IDLE_GC_SAMPLE_COUNT;
+            idleSampleCount_ = std::min(idleSampleCount_ + 1, IDLE_GC_SAMPLE_COUNT);
+            idleStartMs_ = 0;
+        }
+        lastIdleEndMs_ = timestamp;
+        return;
+    }
+    int64_t busyMs = 0;
+    if (lastIdleEndMs_ != 0) {
+        busyMs = timestamp - lastIdleEndMs_;
+        busyDurationsMs_[busySamplePos_] = busyMs;
+        busySamplePos_ = (busySamplePos_ + 1) % IDLE_GC_SAMPLE_COUNT;
+    }
+    idleStartMs_ = timestamp;
+    // The long idle window is interrupted by a long busy segment and restarts from this iteration
+    if (busyMs > LONG_IDLE_MAX_BURST_BUSY_MS || longIdleWindowStartMs_ == 0) {
+        longIdleWindowStartMs_ = timestamp;
+        longIdleWindowBusyMs_ = 0;
+        longIdleWindowWakeups_ = 1;
+    } else {
+        longIdleWindowBusyMs_ += busyMs;
+        ++longIdleWindowWakeups_;
+    }
+    // Atomic with relaxed order reason: data race with GCFinished on the GC thread, no ordering constraints required
+    if (lastIdleGcFootprint_.load(std::memory_order_relaxed) == 0) {
+        // Record baseline on the first idle notification so the idle GC
+        // only fires when the heap grows past this point
+        // Atomic with relaxed order reason: ordering constraints are not required
+        lastIdleGcFootprint_.store(mm_->GetMemStats()->GetFootprintHeap(), std::memory_order_relaxed);
+        return;
+    }
+    if (TryTriggerLongIdleGc(timestamp)) {
+        return;
+    }
+    TryTriggerShortIdleGc(timestamp, sleepTime);
+}
+
+void PandaEtsVM::NotifyBackgroundState(bool isInBackground)
+{
+    // Atomic with relaxed order reason: data race with the idle trigger check on the same thread,
+    // no ordering constraints required
+    isInBackground_.store(isInBackground, std::memory_order_relaxed);
+}
+
+bool PandaEtsVM::TryTriggerShortIdleGc(int64_t timestamp, int64_t sleepTime)
+{
+    // Atomic with relaxed order reason: data race with PostForkStart and NotifyStartupFinished
+    // on the GC task thread, no ordering constraints required
+    if (IsPostFork() || isStartupRestrainActive_.load(std::memory_order_relaxed)) {
+        return false;
+    }
+    if (sleepTime <= IDLE_YOUNG_GC_CONFIRM_SLEEP_MS || idleSampleCount_ < IDLE_GC_SAMPLE_COUNT) {
+        return false;
+    }
+    int64_t idleSum = 0;
+    int64_t busySum = 0;
+    for (size_t i = 0; i < IDLE_GC_SAMPLE_COUNT; i++) {
+        idleSum += idleDurationsMs_[i];
+        busySum += busyDurationsMs_[i];
+    }
+    if (idleSum <= IDLE_GC_MIN_AVG_IDLE_MS * static_cast<int64_t>(IDLE_GC_SAMPLE_COUNT) ||
+        busySum > IDLE_GC_MAX_AVG_BUSY_MS * static_cast<int64_t>(IDLE_GC_SAMPLE_COUNT)) {
+        return false;
+    }
+    if (lastYoungIdleGcMs_ != 0 && timestamp - lastYoungIdleGcMs_ < IDLE_YOUNG_GC_INTERVAL_MS) {
+        return false;
+    }
+    auto *gc = mm_->GetGC();
+    if (gc->IsPostponeEnabled()) {
+        return false;
+    }
+    size_t footprint = mm_->GetMemStats()->GetFootprintHeap();
+    // Atomic with relaxed order reason: data race with GCFinished on the GC thread, no ordering constraints required
+    if (footprint < lastIdleGcFootprint_.load(std::memory_order_relaxed) + IDLE_GC_MIN_ALLOC_BYTES) {
+        return false;
+    }
+    gc->Trigger(MakePandaUnique<GCTask>(GCTaskCause::IDLE_YOUNG_CAUSE));
+    lastYoungIdleGcMs_ = timestamp;
+    LOG(INFO, GC) << "Short idle GC triggered by the event loop idle";
+    return true;
+}
+
+bool PandaEtsVM::TryTriggerLongIdleGc(int64_t timestamp)
+{
+    // Atomic with relaxed order reason: data race with PostForkStart and NotifyStartupFinished
+    // on the GC task thread, no ordering constraints required
+    if (IsPostFork() || isStartupRestrainActive_.load(std::memory_order_relaxed)) {
+        return false;
+    }
+    // Atomic with relaxed order reason: data race with NotifyBackgroundState on the same thread,
+    // no ordering constraints required
+    bool inBackground = isInBackground_.load(std::memory_order_relaxed);
+    int64_t windowMs = inBackground ? LONG_IDLE_WINDOW_BACKGROUND_MS : LONG_IDLE_WINDOW_FOREGROUND_MS;
+    int64_t windowDuration = timestamp - longIdleWindowStartMs_;
+    if (windowDuration < windowMs) {
+        return false;
+    }
+    double busyRatioLimit = inBackground ? LONG_IDLE_BUSY_RATIO_BACKGROUND : LONG_IDLE_BUSY_RATIO_FOREGROUND;
+    double busyRatio = static_cast<double>(longIdleWindowBusyMs_) / static_cast<double>(windowDuration);
+    if (busyRatio > busyRatioLimit) {
+        return false;
+    }
+    if (longIdleWindowWakeups_ * MILLISECONDS_IN_SECOND >
+        static_cast<size_t>(windowDuration) * static_cast<size_t>(LONG_IDLE_MAX_WAKEUPS_PER_SEC)) {
+        return false;
+    }
+    if (lastIdleGcMs_ != 0 && timestamp - lastIdleGcMs_ < LONG_IDLE_GC_INTERVAL_MS) {
+        return false;
+    }
+    auto *gc = mm_->GetGC();
+    if (gc->IsPostponeEnabled()) {
+        return false;
+    }
+    size_t footprint = mm_->GetMemStats()->GetFootprintHeap();
+    // Atomic with relaxed order reason: data race with GCFinished on the GC thread, no ordering constraints required
+    if (footprint < lastIdleGcFootprint_.load(std::memory_order_relaxed) + IDLE_GC_MIN_ALLOC_BYTES) {
+        return false;
+    }
+    gc->Trigger(MakePandaUnique<GCTask>(GCTaskCause::IDLE_CAUSE));
+    lastIdleGcMs_ = timestamp;
+    // Reset the short-idle statistics, like the dynamic runtime clears the idle stats after a
+    // long idle GC; the window is re-opened by the next iteration
+    idleSampleCount_ = 0;
+    idleSamplePos_ = 0;
+    busySamplePos_ = 0;
+    longIdleWindowStartMs_ = 0;
+    LOG(INFO, GC) << "Long idle GC triggered by the event loop idle";
+    return true;
+}
+
+void PandaEtsVM::IdleGcBaselineListener::GCFinished(const GCTask &task, [[maybe_unused]] size_t heapSizeBeforeGc,
+                                                    size_t heapSize)
+{
+    if (task.reason != GCTaskCause::IDLE_CAUSE) {
+        return;
+    }
+    vm_->UpdateIdleGcBaseline(heapSize);
+}
+
+void PandaEtsVM::UpdateIdleGcBaseline(size_t postGcFootprint)
+{
+    // Re-baseline with the post-GC footprint, otherwise the threshold ratchets up
+    // to pre-GC peaks and the idle GC stops being able to fire
+    // Atomic with relaxed order reason: data race with the main-thread trigger check, no ordering constraints required
+    lastIdleGcFootprint_.store(postGcFootprint, std::memory_order_relaxed);
 }
 
 void PandaEtsVM::InitializeGC()
@@ -656,6 +840,7 @@ void PandaEtsVM::InitializeGC()
     ASSERT(mm_ != nullptr);
 
     mm_->InitializeGC(this);
+    mm_->GetGC()->AddListener(&idleGcBaselineListener_);
 }
 
 void PandaEtsVM::StartGC()

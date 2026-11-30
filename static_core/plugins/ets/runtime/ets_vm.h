@@ -16,6 +16,7 @@
 #ifndef PANDA_PLUGINS_ETS_RUNTIME_ETS_VM_H_
 #define PANDA_PLUGINS_ETS_RUNTIME_ETS_VM_H_
 
+#include <array>
 #include <atomic>
 #include <optional>
 #include <random>
@@ -451,6 +452,10 @@ public:
         return isPostFork_;
     };
 
+    void NotifyIdleState(bool isIdleStart, int64_t timestamp, int64_t sleepTime);
+
+    void NotifyBackgroundState(bool isInBackground);
+
 protected:
     bool CheckEntrypointSignature(Method *entrypoint) override;
     Expected<int, Runtime::Error> InvokeEntrypointImpl(Method *entrypoint,
@@ -466,6 +471,27 @@ private:
 
     void InitializeANI(const RuntimeOptions &options);
 
+    bool TryTriggerShortIdleGc(int64_t timestamp, int64_t sleepTime);
+
+    bool TryTriggerLongIdleGc(int64_t timestamp);
+
+    void UpdateIdleGcBaseline(size_t postGcFootprint);
+
+    class IdleGcBaselineListener : public mem::GCListener {
+    public:
+        explicit IdleGcBaselineListener(PandaEtsVM *vm) : vm_(vm) {}
+
+        ~IdleGcBaselineListener() override = default;
+
+        void GCFinished(const GCTask &task, size_t heapSizeBeforeGc, size_t heapSize) override;
+
+        NO_COPY_SEMANTIC(IdleGcBaselineListener);
+        NO_MOVE_SEMANTIC(IdleGcBaselineListener);
+
+    private:
+        PandaEtsVM *vm_ {nullptr};
+    };
+
     explicit PandaEtsVM(Runtime *runtime, const RuntimeOptions &options, mem::MemoryManager *mm);
 
     // Fallback time to ease the startup GC restrain if no cold-start-finished event arrives
@@ -475,6 +501,34 @@ private:
     // The GC target footprint is set to the heap size limit divided by this value
     // during the just-finished startup phase
     static constexpr size_t JUST_FINISH_STARTUP_FOOTPRINT_DIV = 4;
+
+    // The average idle and busy durations of the last recorded event loop iterations
+    static constexpr int64_t IDLE_GC_MIN_AVG_IDLE_MS = 10;
+    static constexpr int64_t IDLE_GC_MAX_AVG_BUSY_MS = 1;
+    static constexpr size_t IDLE_GC_SAMPLE_COUNT = 4;
+    // The short idle GC is a young generation collection. The loop must be predicted to sleep at
+    // least this long, which corresponds to the delayed short-idle confirmation of the dynamic runtime
+    static constexpr int64_t IDLE_YOUNG_GC_CONFIRM_SLEEP_MS = 50;
+    // Minimum interval between two short idle GCs
+    static constexpr int64_t IDLE_YOUNG_GC_INTERVAL_MS = 8ULL * 1000;
+    // The long idle GC is a tenured collection. It requires the loop to stay idle for a sustained
+    // window, shorter in the background, like the long-idle confirmation of the dynamic runtime
+    static constexpr int64_t LONG_IDLE_WINDOW_FOREGROUND_MS = 15ULL * 1000;
+    static constexpr int64_t LONG_IDLE_WINDOW_BACKGROUND_MS = 4ULL * 1000;
+    // Allowed share of busy time inside the long idle window; the dynamic runtime requires an idle
+    // ratio of at least 0.985 in the foreground and 0.6 in the background
+    static constexpr double LONG_IDLE_BUSY_RATIO_FOREGROUND = 0.015;
+    static constexpr double LONG_IDLE_BUSY_RATIO_BACKGROUND = 0.4;
+    // A busy segment longer than this interrupts the long idle window
+    static constexpr int64_t LONG_IDLE_MAX_BURST_BUSY_MS = 50;
+    // At most this many loop wakeups per second inside the long idle window
+    static constexpr int64_t LONG_IDLE_MAX_WAKEUPS_PER_SEC = 10;
+    static constexpr int64_t MILLISECONDS_IN_SECOND = 1000;
+    // Minimum interval between two long idle GCs; the dynamic runtime re-arms for 90 s
+    static constexpr int64_t LONG_IDLE_GC_INTERVAL_MS = 90ULL * 1000;
+    // The heap must have grown by at least this much since the last long idle GC for an idle GC
+    // to be worth it
+    static constexpr size_t IDLE_GC_MIN_ALLOC_BYTES = 1_MB;
 
     Runtime *runtime_ {nullptr};
     mem::MemoryManager *mm_ {nullptr};
@@ -519,6 +573,23 @@ private:
 
     std::atomic<bool> isPostFork_ {false};
     size_t originSize_ = 0;
+
+    std::array<int64_t, IDLE_GC_SAMPLE_COUNT> idleDurationsMs_ = {};
+    std::array<int64_t, IDLE_GC_SAMPLE_COUNT> busyDurationsMs_ = {};
+    size_t idleSamplePos_ {0};
+    size_t busySamplePos_ {0};
+    size_t idleSampleCount_ {0};
+    int64_t idleStartMs_ {0};
+    int64_t lastIdleEndMs_ {0};
+    int64_t lastYoungIdleGcMs_ {0};
+    int64_t lastIdleGcMs_ {0};
+    int64_t longIdleWindowStartMs_ {0};
+    int64_t longIdleWindowBusyMs_ {0};
+    size_t longIdleWindowWakeups_ {0};
+    std::atomic<bool> isInBackground_ {false};
+    std::atomic<bool> isStartupRestrainActive_ {false};
+    std::atomic<size_t> lastIdleGcFootprint_ {0};
+    IdleGcBaselineListener idleGcBaselineListener_;
 
     NO_MOVE_SEMANTIC(PandaEtsVM);
     NO_COPY_SEMANTIC(PandaEtsVM);

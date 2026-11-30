@@ -755,7 +755,8 @@ bool G1GC<LanguageConfig>::NeedToRunGC(const ark::GCTask &task)
     return (task.reason == GCTaskCause::YOUNG_GC_CAUSE) || (task.reason == GCTaskCause::OOM_CAUSE) ||
            (task.reason == GCTaskCause::BACKGROUND_CAUSE) || (task.reason == GCTaskCause::HEAP_USAGE_THRESHOLD_CAUSE) ||
            (task.reason == GCTaskCause::STARTUP_COMPLETE_CAUSE) || (task.reason == GCTaskCause::EXPLICIT_CAUSE) ||
-           (task.reason == GCTaskCause::NATIVE_ALLOC_CAUSE) || (task.reason == GCTaskCause::MIXED);
+           (task.reason == GCTaskCause::NATIVE_ALLOC_CAUSE) || (task.reason == GCTaskCause::MIXED) ||
+           (task.reason == GCTaskCause::IDLE_CAUSE) || (task.reason == GCTaskCause::IDLE_YOUNG_CAUSE);
 }
 
 template <class LanguageConfig>
@@ -2789,7 +2790,8 @@ template <class LanguageConfig>
 bool G1GC<LanguageConfig>::ShouldRunTenuredGC(const GCTask &task)
 {
     return this->IsOnPygoteFork() || task.reason == GCTaskCause::HEAP_USAGE_THRESHOLD_CAUSE ||
-           task.reason == GCTaskCause::STARTUP_COMPLETE_CAUSE || task.reason == GCTaskCause::NATIVE_ALLOC_CAUSE;
+           task.reason == GCTaskCause::STARTUP_COMPLETE_CAUSE || task.reason == GCTaskCause::NATIVE_ALLOC_CAUSE ||
+           task.reason == GCTaskCause::IDLE_CAUSE;
 }
 
 template <class LanguageConfig>

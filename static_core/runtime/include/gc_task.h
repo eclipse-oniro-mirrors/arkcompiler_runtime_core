@@ -31,7 +31,9 @@ class GC;
 /// Causes are ordered by priority. Bigger index - means bigger priority in GC
 enum class GCTaskCause : uint8_t {
     INVALID_CAUSE = 0,
-    YOUNG_GC_CAUSE,  // if young space is full
+    IDLE_YOUNG_CAUSE,  // the main event loop is idle, young generation only
+    IDLE_CAUSE,        // the main event loop is idle
+    YOUNG_GC_CAUSE,    // if young space is full
     PYGOTE_FORK_CAUSE,
     STARTUP_COMPLETE_CAUSE,
     NATIVE_ALLOC_CAUSE,
