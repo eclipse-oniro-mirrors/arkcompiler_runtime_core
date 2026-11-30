@@ -257,6 +257,14 @@ if (PANDA_TARGET_OHOS)
         ${ETS_EXT_SOURCES}/platform/ohos/verify_ani_enable.cpp)
 endif()
 
+if(PANDA_WITH_TESTS)
+    # Test builds link the in-repo package loader; production builds read packages through the
+    # foundation extractor and compile a refusing stub instead.
+    list(APPEND ETS_RUNTIME_SOURCES
+        ${PANDA_ETS_PLUGIN_SOURCE}/tests/abc_package_builtin/abc_package_builtin.cpp)
+    panda_target_compile_definitions(arkruntime_obj PRIVATE PANDA_TEST_ABC_PACKAGE)
+endif()
+
 panda_target_sources(arkruntime_obj PRIVATE ${ETS_RUNTIME_SOURCES})
 panda_target_include_directories(arkruntime_obj PUBLIC
     ${PANDA_BINARY_ROOT}/cross_values

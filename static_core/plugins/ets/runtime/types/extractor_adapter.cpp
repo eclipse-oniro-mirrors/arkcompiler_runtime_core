@@ -24,11 +24,6 @@ std::shared_ptr<FileMapper> GetSafeDataAsShared(Extractor &extractor, const std:
     return std::shared_ptr<FileMapper>(extractor.GetSafeData(entryName).release());
 }
 
-std::shared_ptr<FileMapper> GetSafeDataForHspAsShared(ZipFile &zipFile, const std::string &entryName)
-{
-    return std::shared_ptr<FileMapper>(zipFile.CreateFileMapper(entryName, FileMapperType::SAFE_ABC).release());
-}
-
 }  // namespace ark::ets
 
 #endif  // ENABLE_ABILITY_EXTRACTOR

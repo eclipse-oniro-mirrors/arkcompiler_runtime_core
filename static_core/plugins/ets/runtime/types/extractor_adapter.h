@@ -22,32 +22,18 @@
 #ifdef ENABLE_ABILITY_EXTRACTOR
 #include "extractor.h"
 #include "file_mapper.h"
-#include "zip_file.h"
 
 namespace ark::ets {
 
 using Extractor = OHOS::AbilityBase::Extractor;
 using FileMapper = OHOS::AbilityBase::FileMapper;
-using FileMapperType = OHOS::AbilityBase::FileMapperType;
-using ZipFile = OHOS::AbilityBase::ZipFile;
 
 /**
  * @brief Bridge onto the foundation extractor: unique_ptr -> shared_ptr ownership only.
  *
- * Deliberately does NOT call `SetAutoReleaseMem(true)`: a SAFE_ABC mapping must outlive the
- * extractor and every FileMapper copy, because the runtime keeps executing bytecode from it
- * (`OpenPandaFileFromSecureMemory` installs an empty deleter on the mapping).
+ * The entry validation (including the `.hsp` lookup) is the foundation extractor's own.
  */
 std::shared_ptr<FileMapper> GetSafeDataAsShared(Extractor &extractor, const std::string &entryName);
-
-/**
- * @brief Hsp entry reading, which the foundation extractor does not provide.
- *
- * Reads @a entryName without the `IsEntryDataConsistent` check, mirroring the historical
- * `GetSafeDataForHsp` semantics: only genuine `.hsp` targets use the unchecked reader.
- * The entry-name derivation (the hsp path style) lives in ets_abc_package.cpp.
- */
-std::shared_ptr<FileMapper> GetSafeDataForHspAsShared(ZipFile &zipFile, const std::string &entryName);
 
 }  // namespace ark::ets
 #endif  // ENABLE_ABILITY_EXTRACTOR
