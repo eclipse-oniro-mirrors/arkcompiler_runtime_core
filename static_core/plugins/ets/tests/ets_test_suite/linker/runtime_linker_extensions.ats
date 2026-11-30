@@ -166,6 +166,34 @@ class Test {
         return hapFile;
     }
 
+    private static getAdditionalZip64HapFile(): string {
+        let procManager = new StdProcess.ProcessManager();
+        const hapFile = procManager.getEnvironmentVar("ADDITIONAL_ZIP64_HAP_FILE");
+        arktest.assertLT(0, hapFile.length, "this test must have additional zip64 hap file")
+        return hapFile;
+    }
+
+    private static getAdditionalZip64ExtraHapFile(): string {
+        let procManager = new StdProcess.ProcessManager();
+        const hapFile = procManager.getEnvironmentVar("ADDITIONAL_ZIP64_EXTRA_HAP_FILE");
+        arktest.assertLT(0, hapFile.length, "this test must have additional zip64 extra hap file")
+        return hapFile;
+    }
+
+    private static getAdditionalZip64CountHapFile(): string {
+        let procManager = new StdProcess.ProcessManager();
+        const hapFile = procManager.getEnvironmentVar("ADDITIONAL_ZIP64_COUNT_HAP_FILE");
+        arktest.assertLT(0, hapFile.length, "this test must have additional zip64 count hap file")
+        return hapFile;
+    }
+
+    private static getAdditionalZip64InvalidHapFile(): string {
+        let procManager = new StdProcess.ProcessManager();
+        const hapFile = procManager.getEnvironmentVar("ADDITIONAL_ZIP64_INVALID_HAP_FILE");
+        arktest.assertLT(0, hapFile.length, "this test must have additional zip64 invalid hap file")
+        return hapFile;
+    }
+
     private static getAdditionalHspFile(): string {
         let procManager = new StdProcess.ProcessManager();
         const hspFile = procManager.getEnvironmentVar("ADDITIONAL_HSP_FILE");
@@ -469,6 +497,53 @@ class Test {
         );
     }
 
+    /*
+     * The zip64 package carries sentinel central directory fields plus a zip64 EOCD locator
+     * and record; its abc entry is stored with real 32-bit sizes. The built-in reader must
+     * load it like a plain package.
+     */
+    static testRuntimeLinkerAddZip64HapFile() {
+        const linker = new AbcRuntimeLinker(undefined, []);
+        linker.addAbcFiles([Test.getAdditionalZip64HapFile()]);
+
+        Test.testAdditionalClass1Loaded(linker);
+    }
+
+    /*
+     * The abc entry of the zip64 package carries sentinel sizes, resolved from a zip64 extra
+     * field (header id 0x0001) in both the central directory and the local header. The
+     * resolved values must drive the coherency check and the payload read.
+     */
+    static testRuntimeLinkerAddZip64ExtraHapFile() {
+        const linker = new AbcRuntimeLinker(undefined, []);
+        linker.addAbcFiles([Test.getAdditionalZip64ExtraHapFile()]);
+
+        Test.testAdditionalClass1Loaded(linker);
+    }
+
+    /*
+     * The zip64 package holds 65600 entries: the EOCD entry-count fields are sentinels and
+     * the real count lives in the zip64 EOCD record. The abc entry must stay locatable among
+     * them.
+     */
+    static testRuntimeLinkerAddZip64CountHapFile() {
+        const linker = new AbcRuntimeLinker(undefined, []);
+        linker.addAbcFiles([Test.getAdditionalZip64CountHapFile()]);
+
+        Test.testAdditionalClass1Loaded(linker);
+    }
+
+    // A corrupted zip64 EOCD locator signature makes the zip64 package malformed.
+    static testRuntimeLinkerRejectsInvalidZip64HapFile() {
+        const linker = new AbcRuntimeLinker(undefined, []);
+        arktest.expectThrow(() => { linker.addAbcFiles([Test.getAdditionalZip64InvalidHapFile()]); },
+            (e) => e instanceof AbcFileNotFoundError
+        );
+        arktest.expectThrow(() => { linker.loadClass(Test.additionalClass1Name, true); },
+            (e) => e instanceof LinkerClassNotFoundError
+        );
+    }
+
     static testRuntimeLinkerAddHspFile() {
         const linker = new AbcRuntimeLinker(undefined, []);
         linker.addAbcFiles([Test.getAdditionalHspFile()]);
@@ -569,6 +644,10 @@ class Test {
         Test.testRuntimeLinkerRejectsCorruptCentralHapFile();
         Test.testRuntimeLinkerRejectsOversizedHapFile();
         Test.testRuntimeLinkerAcceptsNativeOnlyHapFile();
+        Test.testRuntimeLinkerAddZip64HapFile();
+        Test.testRuntimeLinkerAddZip64ExtraHapFile();
+        Test.testRuntimeLinkerAddZip64CountHapFile();
+        Test.testRuntimeLinkerRejectsInvalidZip64HapFile();
         Test.testRuntimeLinkerAddHspFile();
         Test.testAbcRuntimeLinkerWithHspFile();
         Test.testMemoryRuntimeLinkerAddAbcFiles();

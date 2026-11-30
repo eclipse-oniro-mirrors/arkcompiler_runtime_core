@@ -248,6 +248,42 @@ function(test_runtime_linker_extensions test)
                 ${linker_tests_in_dir}/scripts/make_ambiguous_hap.py
     )
 
+    # Zip64 packages: sentinel EOCD / zip64 extra field sizes / 65535+ entry count shapes, plus
+    # a corrupted zip64 EOCD locator. The built-in reader must load the valid ones and reject
+    # the invalid one.
+    set(additional_zip64_hap_file "${additional_abc_dir}/additional1_zip64.ets.hap")
+    set(additional_zip64_extra_hap_file "${additional_abc_dir}/additional1_zip64_extra.ets.hap")
+    set(additional_zip64_count_hap_file "${additional_abc_dir}/additional1_zip64_count.ets.hap")
+    set(additional_zip64_invalid_hap_file "${additional_abc_dir}/additional1_zip64_invalid.ets.hap")
+    add_custom_command(
+        OUTPUT ${additional_zip64_hap_file}
+        COMMENT "Create ${additional_zip64_hap_file}"
+        COMMAND ${Python3_EXECUTABLE} ${linker_tests_in_dir}/scripts/make_zip64_hap.py basic
+                ${additional_hap_source_abc} ${additional_zip64_hap_file}
+        DEPENDS ${additional_hap_source_abc} ${linker_tests_in_dir}/scripts/make_zip64_hap.py
+    )
+    add_custom_command(
+        OUTPUT ${additional_zip64_extra_hap_file}
+        COMMENT "Create ${additional_zip64_extra_hap_file}"
+        COMMAND ${Python3_EXECUTABLE} ${linker_tests_in_dir}/scripts/make_zip64_hap.py extra
+                ${additional_hap_source_abc} ${additional_zip64_extra_hap_file}
+        DEPENDS ${additional_hap_source_abc} ${linker_tests_in_dir}/scripts/make_zip64_hap.py
+    )
+    add_custom_command(
+        OUTPUT ${additional_zip64_count_hap_file}
+        COMMENT "Create ${additional_zip64_count_hap_file}"
+        COMMAND ${Python3_EXECUTABLE} ${linker_tests_in_dir}/scripts/make_zip64_hap.py count
+                ${additional_hap_source_abc} ${additional_zip64_count_hap_file}
+        DEPENDS ${additional_hap_source_abc} ${linker_tests_in_dir}/scripts/make_zip64_hap.py
+    )
+    add_custom_command(
+        OUTPUT ${additional_zip64_invalid_hap_file}
+        COMMENT "Create ${additional_zip64_invalid_hap_file}"
+        COMMAND ${Python3_EXECUTABLE} ${linker_tests_in_dir}/scripts/make_zip64_hap.py invalid
+                ${additional_hap_source_abc} ${additional_zip64_invalid_hap_file}
+        DEPENDS ${additional_hap_source_abc} ${linker_tests_in_dir}/scripts/make_zip64_hap.py
+    )
+
     set(additional_hsp_stage_dir "${linker_tests_out_dir}/additional1_hsp")
     set(additional_hsp_file "${linker_tests_out_dir}/additional1.ets.hsp")
     set(additional_hsp_relative_file "additional1.ets.hsp")
@@ -295,6 +331,10 @@ function(test_runtime_linker_extensions test)
         ADDITIONAL_CORRUPT_CENTRAL_HAP_FILE=${additional_corrupt_central_hap_file}
         ADDITIONAL_OVERSIZED_HAP_FILE=${additional_oversized_hap_file}
         ADDITIONAL_NATIVE_ONLY_HAP_FILE=${additional_native_only_hap_file}
+        ADDITIONAL_ZIP64_HAP_FILE=${additional_zip64_hap_file}
+        ADDITIONAL_ZIP64_EXTRA_HAP_FILE=${additional_zip64_extra_hap_file}
+        ADDITIONAL_ZIP64_COUNT_HAP_FILE=${additional_zip64_count_hap_file}
+        ADDITIONAL_ZIP64_INVALID_HAP_FILE=${additional_zip64_invalid_hap_file}
         ADDITIONAL_HSP_FILE=${additional_hsp_relative_file}
         ${PANDA_RUN_PREFIX})
 
@@ -304,6 +344,8 @@ function(test_runtime_linker_extensions test)
                       ${additional_descriptor_hap_file} ${additional_corrupt_hap_file}
                       ${additional_malformed_hap_file} ${additional_corrupt_central_hap_file}
                       ${additional_oversized_hap_file} ${additional_native_only_hap_file}
+                      ${additional_zip64_hap_file} ${additional_zip64_extra_hap_file}
+                      ${additional_zip64_count_hap_file} ${additional_zip64_invalid_hap_file}
                       ${additional_hsp_file})
     # Note that some functions must be deliberately not inlined due to tests purposes.
     # For more information please refer to definitions of those methods
