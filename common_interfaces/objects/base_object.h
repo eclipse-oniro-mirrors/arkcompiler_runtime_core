@@ -58,6 +58,11 @@ public:
         return GetOperator()->IsValidObject(this);
     }
 
+    void ForEachRefFieldSkipReferent(const RefFieldVisitor &visitor)
+    {
+        GetOperator()->ForEachRefFieldSkipReferent(this, visitor);
+    }
+
     void ForEachRefField(const RefFieldVisitor &visitor)
     {
         GetOperator()->ForEachRefField(this, visitor);
@@ -66,11 +71,6 @@ public:
     void IterateXRef(const RefFieldVisitor &visitor)
     {
         GetOperator()->IterateXRef(this, visitor);
-    }
-
-    size_t ForEachRefFieldAndGetSize(const RefFieldVisitor &visitor)
-    {
-        return GetOperator()->ForEachRefFieldAndGetSize(this, visitor);
     }
 
     inline BaseObject *GetForwardingPointer() const
