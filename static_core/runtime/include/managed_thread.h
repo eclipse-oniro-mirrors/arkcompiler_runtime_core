@@ -141,6 +141,11 @@ public:
         return nativeStackBegin_;
     }
 
+    size_t GetNativeStackSize() const
+    {
+        return nativeStackSize_;
+    }
+
     size_t GetNativeStackProtectedSize() const
     {
         return nativeStackProtectedSize_;

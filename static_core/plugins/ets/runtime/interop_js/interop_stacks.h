@@ -72,6 +72,15 @@ private:
     NO_COPY_SEMANTIC(InteropCallStack);
     NO_MOVE_SEMANTIC(InteropCallStack);
 
+    struct StaticFrameRegion {
+        ark::mem::StackFrameAllocator *framePool {nullptr};
+        uintptr_t nativeStackBegin {0};
+        uintptr_t nativeStackEnd {0};
+    };
+
+    static StaticFrameRegion GetCurrentStaticFrameRegion();
+    static bool IsValidStaticFrame(void *frame, const StaticFrameRegion &region);
+
     Record *Alloc()
     {
         ASSERT(curAddr_ >= startAddr_);
@@ -85,8 +94,8 @@ private:
 
     bool ForEachDynamicFrame(void *currFrameSP, void *toFrameSP, void (*cb)(const void *frame, void *data),
                              void *data) const;
-    bool ForEachStaticFrame(StackWalker *stack, void *toFrame, void (*cb)(const void *frame, void *data),
-                            void *data) const;
+    bool ForEachStaticFrame(const StaticFrameRegion &region, StackWalker *stack, void *toFrame,
+                            void (*cb)(const void *frame, void *data), void *data) const;
 
     static constexpr uint32_t MAX_FRAMES = 1024;
     static constexpr size_t POOL_SIZE = MAX_FRAMES * sizeof(Record);
