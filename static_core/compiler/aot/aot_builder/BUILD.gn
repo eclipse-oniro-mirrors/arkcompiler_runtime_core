@@ -29,6 +29,9 @@ config("aotbuilder_public_config") {
 }
 
 ohos_static_library("aotbuilder") {
+  if (!ark_standalone_build) {
+    branch_protector_ret = "pac_ret"
+  }
   sources = [ "aot_builder.cpp" ]
 
   if (is_llvm_aot) {

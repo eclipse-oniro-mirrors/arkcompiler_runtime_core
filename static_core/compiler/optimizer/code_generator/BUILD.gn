@@ -35,6 +35,9 @@ if (enable_codegen) {
   }
 
   ohos_shared_library("libarkencoder") {
+    if (!ark_standalone_build) {
+      branch_protector_ret = "pac_ret"
+    }
     sources = [
       "encode.cpp",
       "target/asm_printer.cpp",

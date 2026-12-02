@@ -78,6 +78,9 @@ if (is_llvm_aot) {
 _ark_aot_external_deps = [ sdk_libc_secshared_dep ]
 
 ohos_executable("ark_aot") {
+  if (!ark_standalone_build) {
+    branch_protector_ret = "pac_ret"
+  }
   sources = _ark_aot_sources
 
   configs = _ark_aot_configs

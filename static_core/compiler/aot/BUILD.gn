@@ -29,6 +29,9 @@ config("aot_manager_config") {
 }
 
 ohos_shared_library("libarkaotmanager") {
+  if (!ark_standalone_build) {
+    branch_protector_ret = "pac_ret"
+  }
   sources = [
     "aot_file.cpp",
     "aot_manager.cpp",

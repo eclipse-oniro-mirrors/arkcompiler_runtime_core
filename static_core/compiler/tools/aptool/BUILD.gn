@@ -96,6 +96,9 @@ if (enable_hilog && current_toolchain != host_toolchain) {
 }
 
 ohos_executable("ark_aptool") {
+  if (!ark_standalone_build) {
+    branch_protector_ret = "pac_ret"
+  }
   sources = _ark_aptool_sources
 
   configs = _ark_aptool_configs
