@@ -1,0 +1,60 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Regression test for the LoopUnroll pass: ConditionOverFlowImpl computed
+ * `immValue = (unrollFactor - 1) * constStep` in uint64_t, so an overflowing
+ * product wrapped around and the wrapped value passed the overflow checks.
+ * The loop was then unrolled without side exits and FixCompareInst rewrote
+ * the exit compare with the wrapped constant, corrupting the loop semantics.
+ *
+ * The step here is -2^62: the countable loop parser normalizes it to
+ * constStep = 2^62 (DEC loop). With the default unroll factor 6 the true
+ * product 5 * 2^62 overflows uint64_t and wraps to 2^62, which used to pass
+ * all the checks. Start = 2^62 gives exactly 2 iterations, so the correct
+ * result is 2; the miscompiled version used to return 6.
+ *
+ * Note: the do-while form with a constant start does not reach the buggy
+ * path (loop peeling and constant folding eliminate it first), so the
+ * while-form with a non-constant start is used.
+ */
+
+//! CHECKER      LoopUnroll must not rewrite the exit compare with a wrapped (unrollFactor-1)*constStep product (JIT)
+//! SKIP_IF      @architecture == "arm32"
+//! RUN          force_jit: true, entry: "ets_loop_unroll_conststep_wrap.ETSGLOBAL::main", result: 0
+
+//! CHECKER      LoopUnroll must not rewrite the exit compare with a wrapped (unrollFactor-1)*constStep product (AOT)
+//! SKIP_IF      @architecture == "arm32"
+//! RUN_PAOC     result: 0
+//! RUN          entry: "ets_loop_unroll_conststep_wrap.ETSGLOBAL::main", result: 0
+
+let g_start: long = 0x4000000000000000
+
+function unrollOverflow(start: long): long {
+    let acc: long = 0;
+    let i: long = start;
+    while (i > -4611686018427387904) {
+        acc = acc + 1;
+        i += -4611686018427387904;   // -2^62
+    }
+    return acc;
+}
+
+function main(): int {
+    if (unrollOverflow(g_start) != 2) {
+        return 1;
+    }
+    return 0;
+}

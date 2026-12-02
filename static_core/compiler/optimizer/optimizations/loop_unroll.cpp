@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -42,7 +42,11 @@ void LoopUnroll::InvalidateAnalyses()
 template <typename T>
 bool ConditionOverFlowImpl(const CountableLoopInfo &loopInfo, uint32_t unrollFactor)
 {
-    auto immValue = (static_cast<uint64_t>(unrollFactor) - 1) * loopInfo.constStep;
+    auto factor = static_cast<uint64_t>(unrollFactor) - 1;
+    if (loopInfo.constStep != 0 && factor > std::numeric_limits<uint64_t>::max() / loopInfo.constStep) {
+        return true;
+    }
+    auto immValue = factor * loopInfo.constStep;
     auto testValue = static_cast<T>(loopInfo.test->CastToConstant()->GetIntValue());
     auto typeMin = std::numeric_limits<T>::min();
     auto typeMax = std::numeric_limits<T>::max();

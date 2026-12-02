@@ -357,6 +357,8 @@ set(PANDA_COMPILER_TESTS_SOURCES
     tests/loop_analyzer_test.cpp
     tests/loop_peeling_test.cpp
     tests/loop_idioms_test.cpp
+    tests/loop_unroll_overflow_test.cpp
+    tests/simplify_string_builder_test.cpp
     tests/lse_test.cpp
     tests/memory_barriers_test.cpp
     tests/memory_coalescing_test.cpp
