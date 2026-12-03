@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2022 Huawei Device Co., Ltd.
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -24,6 +24,7 @@ namespace panda::compiler {
  * Resolve phi instructions in the given graph. Resolving phi is:
  *  - remove phi if it has only SafePoint in users
  *  - if phi has no type, then set type determined from its inputs
+ *  - return false if a phi with inconsistent inputs has real users, since such a phi cannot be resolved
  */
 class PhiResolver {
 public:
@@ -39,7 +40,7 @@ public:
     NO_COPY_SEMANTIC(PhiResolver);
     ~PhiResolver() = default;
 
-    void Run()
+    bool Run()
     {
         dead_marker_ = graph_->NewMarker();
         for (auto bb : graph_->GetBlocksRPO()) {
@@ -50,7 +51,10 @@ public:
                 if (inst->IsMarked(dead_marker_)) {
                     continue;
                 }
-                if (inst->HasType() || (!inst->GetUsers().Empty() && CheckPhiInputs(inst))) {
+                // Typed phis can also have missing inputs: SetTypeRec may type them before this pass.
+                // They must not bypass resolution and reach graph consumers with broken CFG mapping.
+                bool is_inconsistent = inst->IsPhi() && HasInconsistentInputs(inst);
+                if (!is_inconsistent && (inst->HasType() || (!inst->GetUsers().Empty() && CheckPhiInputs(inst)))) {
                     continue;
                 }
                 CleanUp();
@@ -82,6 +86,10 @@ public:
                         phi->SetMarker(dead_marker_);
                         phi->GetBasicBlock()->RemoveInst(phi);
                     }
+                } else if (is_inconsistent) {
+                    // A real user needs a value for every predecessor. Keeping this phi would violate the
+                    // CFG/phi invariant, while fabricating an input would change the bytecode semantics.
+                    has_inconsistent_phi_ = true;
                 } else {
                     SetTypeByInputs(inst);
                     ASSERT(inst->HasType() || (inst->IsCatchPhi() && !inst->CastToCatchPhi()->IsAcc()));
@@ -90,6 +98,7 @@ public:
             }
         }
         graph_->EraseMarker(dead_marker_);
+        return !has_inconsistent_phi_;
     }
 
 private:
@@ -100,6 +109,12 @@ private:
         has_save_state_inst_only_ = true;
         marker_ = graph_->NewMarker();
     }
+
+    static bool HasInconsistentInputs(const Inst *phi)
+    {
+        return phi->GetInputsCount() != phi->GetBasicBlock()->GetPredsBlocks().size();
+    }
+
     static void SetTypeByInputs(Inst *inst)
     {
         if (inst->IsCatchPhi() && inst->CastToCatchPhi()->IsAcc()) {
@@ -223,6 +238,7 @@ private:
     Marker marker_ {UNDEF_MARKER};
     Marker dead_marker_ {UNDEF_MARKER};
     bool has_save_state_inst_only_ {true};
+    bool has_inconsistent_phi_ {false};
 };
 }  // namespace panda::compiler
 

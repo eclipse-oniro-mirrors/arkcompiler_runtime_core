@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2023 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2023-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -29,6 +29,7 @@
 #include "optimizer/ir/inst.h"
 #include "optimizer/ir/runtime_interface.h"
 #include "optimizer/ir_builder/ir_builder.h"
+#include "optimizer/ir_builder/phi_resolver.h"
 
 namespace panda::compiler {
 class IrBuilderTest : public testing::Test {
@@ -692,4 +693,41 @@ HWTEST_F(IrBuilderTest, nestedTryCatchAbc, testing::ext::TestSize.Level1)
         EXPECT_EQ(numOfTry, 2);
     });
 }
-} // namespace panda::compiler
+
+HWTEST_F(IrBuilderTest, PhiResolverRemovesTypedPhiWithInconsistentInputs, testing::ext::TestSize.Level1)
+{
+    ArenaAllocator allocator {SpaceType::SPACE_TYPE_COMPILER};
+    ArenaAllocator local_allocator {SpaceType::SPACE_TYPE_COMPILER, nullptr, true};
+    auto *graph = allocator.New<Graph>(&allocator, &local_allocator, Arch::AARCH64, true);
+
+    auto *start = graph->CreateStartBlock();
+    auto *end = graph->CreateEndBlock();
+    auto *bb1 = graph->CreateEmptyBlock();
+    auto *bb2 = graph->CreateEmptyBlock();
+    auto *bb3 = graph->CreateEmptyBlock();
+
+    auto *c0 = graph->FindOrCreateConstant(0U);
+
+    start->AddSucc(bb1);
+    start->AddSucc(bb2);
+    bb1->AddSucc(bb3);
+    bb2->AddSucc(bb3);
+    bb3->AddSucc(end);
+
+    auto *phi = graph->CreateInstPhi();
+    phi->SetType(DataType::INT32);
+    bb3->AppendPhi(phi);
+    phi->AppendInput(c0);  // One input for two predecessors.
+
+    auto *save_state = graph->CreateInstSaveState();
+    save_state->SetMethod(0U);
+    save_state->SetPc(0U);
+    bb3->AppendInst(save_state);
+    save_state->AppendInput(phi);
+
+    PhiResolver resolver(graph);
+    EXPECT_TRUE(resolver.Run());
+    EXPECT_EQ(bb3->GetFirstPhi(), nullptr);
+    EXPECT_EQ(save_state->GetInputsCount(), 0U);
+}
+}  // namespace panda::compiler
