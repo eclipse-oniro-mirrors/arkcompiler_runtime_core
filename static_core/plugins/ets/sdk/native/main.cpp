@@ -112,6 +112,13 @@ static void NativeDestroy([[maybe_unused]] ani_env *env, [[maybe_unused]] ani_ob
     delete decodedPtr;
 }
 
+static void StringDecoderNativeDestroy([[maybe_unused]] ani_env *env, [[maybe_unused]] ani_object object,
+                                       ani_long stringDecoderPtr)
+{
+    auto decodedPtr = reinterpret_cast<StringDecoder *>(stringDecoderPtr);
+    delete decodedPtr;
+}
+
 static void BindNativeDecoder(ani_env *env, ani_object object, ani_string aniEncoding, ani_int flags)
 {
     std::string stringEncoding = ark::ets::stdlib::ConvertFromAniString(env, aniEncoding);
@@ -292,6 +299,15 @@ static ani_status BindStringDecoder(ani_env *env)
     if (ANI_OK != env->Class_BindNativeMethods(cls, methods.data(), methods.size())) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
         LOG_ERROR_SDK("StringDecoder:: Cannot bind native methods to %{public}s", className);
+        return ANI_ERROR;
+    }
+
+    std::array staticMethods = {
+        ani_native_function {"nativeDestroy", "l:", reinterpret_cast<void *>(StringDecoderNativeDestroy)},
+    };
+    if (ANI_OK != env->Class_BindStaticNativeMethods(cls, staticMethods.data(), staticMethods.size())) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+        LOG_ERROR_SDK("StringDecoder:: Cannot bind static native methods to %{public}s", className);
         return ANI_ERROR;
     }
     return ANI_OK;

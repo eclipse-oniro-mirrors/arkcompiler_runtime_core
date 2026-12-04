@@ -1066,7 +1066,7 @@ class JSONWriter {
     // Length of the bytecode getter prefix "%%get-" (GETTER_BEGIN in ets_type.h)
     private static readonly GETTER_PREFIX_LEN: int = 6
     private static readonly maxSpaceLength = 10
-    private static readonly getterMetadataCache = new Map<Class, Array<[string, reflect.InstanceMethod]>>()
+    private static readonly getterMetadataCache = new containers.ConcurrentHashMap<Class, Array<[string, reflect.InstanceMethod]>>()
 
     private static truncateSpace(space: String | undefined): String | undefined {
         if (space !== undefined && space.length > JSONWriter.maxSpaceLength) {

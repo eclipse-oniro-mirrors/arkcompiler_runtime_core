@@ -28,8 +28,6 @@
 #include <sstream>
 #include <vector>
 #include <algorithm>
-#include <atomic>
-#include "libarkbase/os/mutex.h"
 
 namespace ark::ets::stdlib::intl {
 
@@ -44,7 +42,7 @@ struct LocaleCheckInfo {
     std::string langsList;
     std::string regionsList;
     std::string scriptsList;
-    std::atomic<bool> isPopulated {false};
+    std::string numberingSystemsList;
 };
 
 static LocaleCheckInfo &GetLocaleCheckInfo()
@@ -52,9 +50,6 @@ static LocaleCheckInfo &GetLocaleCheckInfo()
     static LocaleCheckInfo gCheckInfo;
     return gCheckInfo;
 }
-
-// NOLINTNEXTLINE(fuchsia-statically-constructed-objects)
-static os::memory::Mutex g_localeCheckInfoMutex;
 
 ParsedLocale HandleLocale(const std::string &localeString)
 {
@@ -109,28 +104,17 @@ void HandleLocaleExtension(size_t &start, size_t &extensionEnd, const std::strin
 
 static std::string Set2String(std::set<std::string> &inSet);
 
-void StdCoreIntlLocaleFillCheckInfo()
+// Enumerates icu::Locale::getAvailableLocales and fills langs/regions/scripts.
+// Returns false on resource-load failure (surfaces as RuntimeError in caller).
+static bool FillLocaleLists(LocaleCheckInfo &checkInfo)
 {
-    // Cache reference to avoid repeated calls
-    LocaleCheckInfo &checkInfo = GetLocaleCheckInfo();
-
-    // Atomic with acquire order reason: check if already initialized without lock
-    if (checkInfo.isPopulated.load(std::memory_order_acquire)) {
-        return;
-    }
-
-    // Lock mutex to prevent race conditions in multithreaded environments
-    os::memory::LockHolder lock(g_localeCheckInfoMutex);
-
-    // Second check: Verify again after acquiring lock - prevents multiple initializations
-    // Atomic with acquire order reason: double check under lock
-    if (checkInfo.isPopulated.load(std::memory_order_acquire)) {
-        return;
-    }
-
     int32_t availableCount;
     const icu::Locale *availableLocales = icu::Locale::getAvailableLocales(availableCount);
-
+    // getAvailableLocales swallows UErrorCode (uloc_countAvailable returns 0 on
+    // resource-load failure); null/zero count is the only failure signal we get.
+    if (availableLocales == nullptr || availableCount == 0) {
+        return false;
+    }
     for (int i = 0; i < availableCount; ++i) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         const auto &locale = availableLocales[i];
@@ -147,13 +131,53 @@ void StdCoreIntlLocaleFillCheckInfo()
             checkInfo.scripts.insert(script);
         }
     }
-
-    // Cache the string representations
     checkInfo.langsList = Set2String(checkInfo.langs);
     checkInfo.regionsList = Set2String(checkInfo.regions);
     checkInfo.scriptsList = Set2String(checkInfo.scripts);
-    // Atomic with release order reason: publish cached data to other threads
-    checkInfo.isPopulated.store(true, std::memory_order_release);
+    return true;
+}
+
+// Enumerates ICU numbering systems into checkInfo.numberingSystemsList.
+// Returns false on ICU failure (OOM or missing numberingSystems resource).
+static bool FillNumberingSystemsList(LocaleCheckInfo &checkInfo)
+{
+    UErrorCode status = U_ZERO_ERROR;
+    std::unique_ptr<icu::StringEnumeration> numberingSystemList(icu::NumberingSystem::getAvailableNames(status));
+    if (UNLIKELY(U_FAILURE(status))) {
+        return false;
+    }
+    std::string nsList;
+    while (const icu::UnicodeString *ns = numberingSystemList->snext(status)) {
+        if (UNLIKELY(U_FAILURE(status))) {
+            return false;
+        }
+        std::string str;
+        ns->toUTF8String(str);
+        if (!nsList.empty()) {
+            nsList += ",";
+        }
+        nsList += str;
+    }
+    checkInfo.numberingSystemsList = nsList;
+    return true;
+}
+
+void StdCoreIntlLocaleFillCheckInfo(ani_env *env)
+{
+    // No native lock/DCL: the ETS layer (initLocaleCache) guarantees single
+    // invocation. ICU failures are surfaced as RuntimeError so the ETS layer
+    // leaves localeInited unset and the next constructor retries.
+    LocaleCheckInfo &checkInfo = GetLocaleCheckInfo();
+    if (!FillLocaleLists(checkInfo)) {
+        ThrowNewError(env, "std.core.RuntimeError", "Failed to enumerate available ICU locales",
+                      ark::ets::stdlib::ERROR_CTOR_SIGNATURE);
+        return;
+    }
+    if (!FillNumberingSystemsList(checkInfo)) {
+        ThrowNewError(env, "std.core.RuntimeError", "Failed to enumerate numbering systems",
+                      ark::ets::stdlib::ERROR_CTOR_SIGNATURE);
+        return;
+    }
 }
 
 std::string Set2String(std::set<std::string> &inSet)
@@ -194,50 +218,11 @@ ani_string StdCoreIntlLocaleScriptList(ani_env *env, [[maybe_unused]] ani_class 
     return StdStrToAni(env, scriptsList);
 }
 
-static std::string EnumerateNumberingSystems()
-{
-    UErrorCode success = U_ZERO_ERROR;
-    std::unique_ptr<icu::StringEnumeration> numberingSystemList(icu::NumberingSystem::getAvailableNames(success));
-    std::string nsList;
-    if (UNLIKELY(U_FAILURE(success))) {
-        return nsList;
-    }
-    while (const icu::UnicodeString *ns = numberingSystemList->snext(success)) {
-        if (UNLIKELY(U_FAILURE(success))) {
-            nsList.clear();
-            break;
-        }
-        std::string str;
-        ns->toUTF8String(str);
-        if (!nsList.empty()) {
-            nsList += ",";
-        }
-        nsList += str;
-    }
-    return nsList;
-}
-
 ani_string StdCoreIntlLocaleNumberingSystemList(ani_env *env, [[maybe_unused]] ani_class klass)
 {
-    // NOLINTNEXTLINE(fuchsia-statically-constructed-objects)
-    static os::memory::Mutex mutex;
-    // NOLINTNEXTLINE(fuchsia-statically-constructed-objects)
-    static std::string nsList;
-    // NOLINTNEXTLINE(fuchsia-statically-constructed-objects)
-    static std::atomic<bool> populated {false};
-
-    // Atomic with acquire order reason: synchronize with release store of populated flag
-    if (!populated.load(std::memory_order_acquire)) {
-        os::memory::LockHolder lock(mutex);
-        // Atomic with acquire order reason: double check under lock
-        if (!populated.load(std::memory_order_acquire)) {
-            nsList = EnumerateNumberingSystems();
-            if (!nsList.empty()) {
-                // Atomic with release order reason: publish nsList to other threads
-                populated.store(true, std::memory_order_release);
-            }
-        }
-    }
+    // Numbering systems are enumerated by StdCoreIntlLocaleFillCheckInfo during
+    // the once-only ETS init; here we just return the cached string.
+    const std::string &nsList = GetLocaleCheckInfo().numberingSystemsList;
     return StdStrToAni(env, nsList);
 }
 

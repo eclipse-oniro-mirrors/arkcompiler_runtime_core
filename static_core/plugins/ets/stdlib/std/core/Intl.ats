@@ -15,6 +15,8 @@
 
 package std.core;
 
+import { AtomicBoolean } from "std/concurrency";
+
 export namespace Intl {
     export type BCP47LanguageTag = string
     export type DisplayNamesFallback = 'code' | 'none'
@@ -1456,12 +1458,13 @@ export class DateTimeFormat {
         // Using single entry keeps memory footprint minimal while covering most use cases
         private static cachedLocale: ParsedLocaleData | undefined = undefined;
 
-        private static localeInited: boolean = false
+        private static localeInited: AtomicBoolean = new AtomicBoolean(false)
+        private static initMutex: Object = ConcurrencyHelpers.mutexCreate()
 
-        private static cachedRegionSet: Set<string> | undefined = undefined;
-        private static cachedScriptSet: Set<string> | undefined = undefined;
-        private static cachedNumberingSystemSet: Set<string> | undefined = undefined;
-        private static cachedLangSet: Set<string> | undefined = undefined;
+        private static cachedRegionSet: Set<string> = new Set<string>()
+        private static cachedScriptSet: Set<string> = new Set<string>()
+        private static cachedNumberingSystemSet: Set<string> = new Set<string>()
+        private static cachedLangSet: Set<string> = new Set<string>()
 
         /**
          * Get cached locale data for a given tag
@@ -1484,45 +1487,34 @@ export class DateTimeFormat {
             Locale.cachedLocale = data;
         }
 
-        private static buildSetFromList(list: string): Set<string> {
-            let s = new Set<string>()
+        private static buildSetFromList(list: string, target: Set<string>): void {
             let parts = list.split(',')
             for (let i = 0; i < parts.length; i++) {
-                s.add(parts[i])
+                target.add(parts[i])
             }
-            return s
         }
 
-        private getRegionSet(): Set<string> {
-            if (Locale.cachedRegionSet == undefined) {
-                Locale.cachedRegionSet = Locale.buildSetFromList(this.regionList())
+        /**
+         * Performs once-only Locale initialization: populates the native
+         * LocaleCheckInfo and the cached region/script/numberingSystem/lang Sets.
+         * On ICU failure the native layer throws std.core.RuntimeError and
+         * localeInited stays unset, so the next constructor retries.
+         */
+        private initLocaleCache(): void {
+            if (Locale.localeInited.load()) {
+                return
             }
-            return Locale.cachedRegionSet as Set<string>
-        }
-
-        private getScriptSet(): Set<string> {
-            if (Locale.cachedScriptSet == undefined) {
-                Locale.cachedScriptSet = Locale.buildSetFromList(this.scriptList())
-            }
-            return Locale.cachedScriptSet as Set<string>
-        }
-
-        private getNumberingSystemSet(): Set<string> {
-            if (Locale.cachedNumberingSystemSet == undefined) {
-                let list = this.numberingSystemList()
-                if (list == '') {
-                    return new Set<string>()
+            ConcurrencyHelpers.lockGuard(Locale.initMutex, () => {
+                if (Locale.localeInited.load()) {
+                    return
                 }
-                Locale.cachedNumberingSystemSet = Locale.buildSetFromList(list)
-            }
-            return Locale.cachedNumberingSystemSet as Set<string>
-        }
-
-        private getLangSet(): Set<string> {
-            if (Locale.cachedLangSet == undefined) {
-                Locale.cachedLangSet = Locale.buildSetFromList(this.langList())
-            }
-            return Locale.cachedLangSet as Set<string>
+                this.initLocale()
+                Locale.buildSetFromList(this.regionList(), Locale.cachedRegionSet)
+                Locale.buildSetFromList(this.scriptList(), Locale.cachedScriptSet)
+                Locale.buildSetFromList(this.numberingSystemList(), Locale.cachedNumberingSystemSet)
+                Locale.buildSetFromList(this.langList(), Locale.cachedLangSet)
+                Locale.localeInited.store(true)
+            })
         }
 
         private _baseName?: string;
@@ -1625,10 +1617,7 @@ export class DateTimeFormat {
         * @param options options
         */
         public constructor(tag: BCP47LanguageTag | Locale, options?: LocaleOptions) {
-            if (!Locale.localeInited) {
-                this.initLocale()
-                Locale.localeInited = true
-            }
+            this.initLocaleCache()
 
             let defaultLanguage: string | undefined = undefined
 
@@ -1868,9 +1857,9 @@ export class DateTimeFormat {
                 (options.collation != undefined && !Locale.collationSet.has(options.collation!)) ||
                 (options.hourCycle != undefined && !Locale.hourCycleSet.has(options.hourCycle!)) ||
                 (options.numberingSystem != undefined && (options.numberingSystem! == '' ||
-                                !this.getNumberingSystemSet().has(options.numberingSystem!))) ||
-                (options.region != undefined && (options.region! == '' || !this.getRegionSet().has(options.region!.toUpperCase()))) ||
-                (options.script != undefined && (options.script! == '' || !this.getScriptSet().has(options.script!)))
+                                !Locale.cachedNumberingSystemSet.has(options.numberingSystem!))) ||
+                (options.region != undefined && (options.region! == '' || !Locale.cachedRegionSet.has(options.region!.toUpperCase()))) ||
+                (options.script != undefined && (options.script! == '' || !Locale.cachedScriptSet.has(options.script!)))
             ) {
                 throw new RangeError(this.errMsg)
             }
@@ -1916,7 +1905,7 @@ export class DateTimeFormat {
             this._caseFirst = args[LocaleInfoKeys.U_KF] == 'true' ? '' : getValue(args[LocaleInfoKeys.U_KF])
 
             if (this._tag.includes('-u')) {
-               if (this._language != undefined && !this.getLangSet().has(this._language!)) {
+               if (this._language != undefined && !Locale.cachedLangSet.has(this._language!)) {
                     throw new RangeError('Incorrect locale information provided')
                }
             }
