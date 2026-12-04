@@ -19,6 +19,7 @@ template("ohos_executable") {
                "install_images",
                "part_name",
                "external_deps",
+               "branch_protector_ret",
              ])
 
   executable("${target_name}") {
