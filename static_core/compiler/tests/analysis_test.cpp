@@ -148,6 +148,38 @@ TEST_F(AnalysisTest, FixSSInBBUnrealInput)
     ASSERT_TRUE(GraphComparator().Compare(GetGraph(), graph));
 }
 
+TEST_F(AnalysisTest, FixSSInBBSeveralUnrealInputs)
+{
+    builder_->EnableGraphChecker(false);
+    GRAPH(GetGraph())
+    {
+        BASIC_BLOCK(2U, -1L)
+        {
+            // After moving Intrinsic use before define, so fix SaveState
+            INST(1U, Opcode::SaveState).Inputs(2U, 3U).SrcVregs({10U, 11U});
+            INST(2U, Opcode::Intrinsic).ref().ClearFlag(compiler::inst_flags::REQUIRE_STATE);
+            INST(3U, Opcode::Intrinsic).ref().ClearFlag(compiler::inst_flags::REQUIRE_STATE);
+            INST(4U, Opcode::ReturnVoid).v0id();
+        }
+    }
+
+    builder_->EnableGraphChecker(true);
+    auto graph = CreateEmptyGraph();
+    GRAPH(graph)
+    {
+        BASIC_BLOCK(2U, -1L)
+        {
+            INST(1U, Opcode::SaveState).NoVregs();
+            INST(2U, Opcode::Intrinsic).ref().ClearFlag(compiler::inst_flags::REQUIRE_STATE);
+            INST(3U, Opcode::Intrinsic).ref().ClearFlag(compiler::inst_flags::REQUIRE_STATE);
+            INST(4U, Opcode::ReturnVoid).v0id();
+        }
+    }
+    SaveStateBridgesBuilder ssb;
+    ssb.FixSaveStatesInBB(GetGraph()->GetVectorBlocks().at(2U));
+    ASSERT_TRUE(GraphComparator().Compare(GetGraph(), graph));
+}
+
 TEST_F(AnalysisTest, FixSSInBBInside)
 {
     GRAPH(GetGraph())

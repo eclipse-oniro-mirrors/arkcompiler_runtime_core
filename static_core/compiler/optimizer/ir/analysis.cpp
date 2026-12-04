@@ -647,15 +647,18 @@ void SaveStateBridgesBuilder::DeleteUnrealObjInSaveState(Inst *ss)
 {
     ASSERT(ss != nullptr);
     size_t indexInput = 0;
-    for (auto &input : ss->GetInputs()) {
+    size_t inputsCount = ss->GetInputsCount();
+    while (indexInput < inputsCount) {
         // If the user of SS before inst
-        auto inputInst = input.GetInst();
+        auto inputInst = ss->GetInput(indexInput).GetInst();
         if (ss->GetBasicBlock() == inputInst->GetBasicBlock() && ss->IsDominate(inputInst)) {
             ss->RemoveInput(indexInput);
+            inputsCount--;
             COMPILER_LOG(DEBUG, BRIDGES_SS) << " Fixed incorrect user in ss: " << ss->GetId() << "  "
                                             << " deleted input: " << inputInst->GetId() << "\n";
+        } else {
+            indexInput++;
         }
-        indexInput++;
     }
 }
 

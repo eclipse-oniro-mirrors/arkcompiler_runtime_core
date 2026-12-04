@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2024 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -206,6 +206,73 @@ TEST_F(BasicBlockTest, RemoveEmptyBlock)
     ASSERT_TRUE(BB(3U).GetPredsBlocks().empty());
     ASSERT_EQ(BB(5U).GetPredBlockIndex(&BB(2U)), bb5Pred3Idx);
     ASSERT_EQ(BB(5U).GetPredBlockIndex(&BB(4U)), bb5Pred4Idx);
+}
+
+/*
+ *             [2] (outer header) --false--> [7]
+ *               |true            ^
+ *               v                | outer back edge
+ *             [3] (inner header) |
+ *               |true   ^        |
+ *               v       | inner  |
+ *             [4] ----- | --+    |
+ *               |true   | back   |
+ *               v       | edge   |
+ *             [5] ----> [6] ------+
+ *
+ * [4] is a member of the inner loop (bb->GetLoop() == inner), while its edge
+ * to [2] is a back edge of the outer loop. Removing loop info of [4] must
+ * update the outer loop back edges, keeping inner loop back edges intact.
+ */
+TEST_F(BasicBlockTest, RemoveFixLoopInfoForOuterLoopBackEdge)
+{
+    GRAPH(GetGraph())
+    {
+        CONSTANT(0U, 0U);
+        PARAMETER(1U, 0U).u64();
+        BASIC_BLOCK(2U, 3U, 7U)
+        {
+            INST(2U, Opcode::Compare).b().Inputs(1U, 0U);
+            INST(3U, Opcode::IfImm).SrcType(DataType::BOOL).CC(CC_NE).Imm(0U).Inputs(2U);
+        }
+        BASIC_BLOCK(3U, 4U, 8U)
+        {
+            INST(4U, Opcode::Compare).b().Inputs(1U, 0U);
+            INST(5U, Opcode::IfImm).SrcType(DataType::BOOL).CC(CC_NE).Imm(0U).Inputs(4U);
+        }
+        BASIC_BLOCK(4U, 5U, 2U)
+        {
+            INST(6U, Opcode::Compare).b().Inputs(1U, 0U);
+            INST(7U, Opcode::IfImm).SrcType(DataType::BOOL).CC(CC_NE).Imm(0U).Inputs(6U);
+        }
+        BASIC_BLOCK(5U, 6U) {}
+        BASIC_BLOCK(6U, 3U) {}
+        BASIC_BLOCK(7U, -1L)
+        {
+            INST(8U, Opcode::ReturnVoid).v0id();
+        }
+        BASIC_BLOCK(8U, -1L)
+        {
+            INST(9U, Opcode::ReturnVoid).v0id();
+        }
+    }
+
+    GetGraph()->RunPass<LoopAnalyzer>();
+
+    auto *outerLoop = BB(2U).GetLoop();
+    auto *innerLoop = BB(3U).GetLoop();
+    ASSERT_NE(outerLoop, innerLoop);
+    ASSERT_EQ(innerLoop->GetOuterLoop(), outerLoop);
+    ASSERT_EQ(BB(4U).GetLoop(), innerLoop);
+    ASSERT_TRUE(outerLoop->HasBackEdge(&BB(4U)));
+    ASSERT_FALSE(innerLoop->HasBackEdge(&BB(4U)));
+
+    BB(4U).RemoveFixLoopInfo();
+
+    ASSERT_FALSE(outerLoop->HasBackEdge(&BB(4U)));
+    ASSERT_TRUE(outerLoop->HasBackEdge(&BB(3U)));
+    ASSERT_EQ(innerLoop->GetBackEdges().size(), 1U);
+    ASSERT_TRUE(innerLoop->HasBackEdge(&BB(6U)));
 }
 
 TEST_F(BasicBlockTest, MissBBId)
