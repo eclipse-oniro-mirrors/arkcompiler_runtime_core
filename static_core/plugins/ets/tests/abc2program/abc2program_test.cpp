@@ -163,6 +163,13 @@ TEST_F(Abc2ProgramHelloWorldTest, Lang)
     EXPECT_EQ(prog->lang, panda_file::SourceLang::ETS);
 }
 
+TEST_F(Abc2ProgramHelloWorldTest, SourceFile)
+{
+    const auto record = prog->recordTable.find("HelloWorld.HelloWorld");
+    ASSERT_NE(record, prog->recordTable.end());
+    EXPECT_THAT(record->second.sourceFile, ::testing::EndsWith("HelloWorld.ats"));
+}
+
 TEST_F(Abc2ProgramHelloWorldTest, RecordTable)
 {
     using namespace std::literals;

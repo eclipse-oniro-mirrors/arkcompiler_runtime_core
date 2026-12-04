@@ -22,6 +22,7 @@
 #include <ios>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -532,6 +533,37 @@ bool WriteAbcWithParamAnnotations(const std::string &path)
 
     ark::panda_file::FileWriter writer(path);
     return container.Write(&writer);
+}
+
+TEST(linkertests, StripUnusedAtsEntryWithPackageName)
+{
+    const std::string inputAbc = "strip_ats_package_input.abc";
+    const std::string outputAbc = "strip_ats_package_output.abc";
+    const std::set<std::string> expectedClasses = {"Lhar/src/main/ets/Foo/ETSGLOBAL;", "Lhar/src/main/ets/Foo/Used;"};
+
+    {
+        ark::panda_file::ItemContainer container;
+        for (const auto &name : expectedClasses) {
+            container.GetOrCreateClassItem(name)->SetAccessFlags(ark::ACC_PUBLIC);
+        }
+        container.GetOrCreateClassItem("Lhar/src/main/ets/Other/Unused;")->SetAccessFlags(ark::ACC_PUBLIC);
+        ark::panda_file::FileWriter writer(inputAbc);
+        ASSERT_TRUE(container.Write(&writer));
+    }
+
+    auto conf = DefaultConfig();
+    conf.entryNames.insert("har.src.main.ets.Foo.ats");
+    auto result = Link(conf, outputAbc, {inputAbc});
+    ASSERT_TRUE(result.errors.empty()) << JoinLinkErrors(result);
+
+    auto file = ark::panda_file::File::Open(outputAbc);
+    ASSERT_NE(file, nullptr);
+    std::set<std::string> actualClasses;
+    for (auto offset : file->GetClasses()) {
+        auto name = file->GetStringData(ark::panda_file::File::EntityId(offset));
+        actualClasses.emplace(reinterpret_cast<const char *>(name.data));
+    }
+    EXPECT_EQ(actualClasses, expectedClasses);
 }
 
 TEST(linkertests, StripUnusedParamAnnotationRelinkable)

@@ -1,4 +1,4 @@
-/*
+/**
  * Copyright (c) 2025 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,19 +12,36 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Ns3 } from './import_test.ats';
+import { TestA } from './import_test.ats';
 
-import { foo1 as A } from './A.ets';
-import { foo1 as A1 } from './A1.ets';
-import { foo1 as fooA } from './foo/A.ets';
-import { foo1 as dirBarA } from './dir/bar/A.ets';
-import { foo1 as dirBarFooA } from './dir/bar/foo/A.ets';
-import { foo1 as dirFooA } from './dir/foo/A.ets';
-import { foo1 as dirFooB } from './dir/foo/B.ets';
+const moduleField: string = 'Module Field';
 
-A(1, 2);
-A1(1, 2);
-fooA(1, 2);
-dirBarA(1, 2);
-dirBarFooA(1, 2);
-dirFooA(1, 2);
-dirFooB(1, 2);
+interface InterfaceTest {
+    value: number;
+    name: string;
+}
+
+let add = (a: number, b: number) => {
+    return a + b;
+}
+
+class Test {
+    public static testA: TestA = new TestA()
+    public a: number = 10
+    public b: Array<number> = [1, 2, 3]
+    public d: string = 'abc'
+
+    func() {
+        console.log('this is class Test');
+    }
+}
+
+namespace Ns2 {
+interface InterfaceTest1 {}
+
+enum EnumTest {
+    Type1,
+    Type2,
+}
+}

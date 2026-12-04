@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-import { BaseClass } from "./class_demo1.ets";
+import { BaseClass } from "./class_demo1.ats";
 
 abstract class AbstractClass {
     field: number = 123;
