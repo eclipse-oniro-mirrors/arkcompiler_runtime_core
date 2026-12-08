@@ -44,6 +44,14 @@ public:
                              [opcode](const auto &inst) { return inst->GetOpcode() == opcode; });
     }
 
+    static std::vector<std::string> InstructionsToString(const std::vector<pandasm::InsPtr> &instructions)
+    {
+        std::vector<std::string> strings;
+        std::transform(instructions.begin(), instructions.end(), std::back_inserter(strings),
+                       [](const auto &inst) { return inst->ToString(); });
+        return strings;
+    }
+
     void EmitAndOptimize(const std::string &abc_file_name, panda::pandasm::Program &program) const
     {
         panda::pandasm::AsmEmitter::PandaFileToPandaAsmMaps panda_file_to_asm_maps {};
@@ -586,5 +594,143 @@ HWTEST_F(OptimizeBytecodeTest, MaterializesCatchExceptionAfterAccumulatorWrite, 
     EXPECT_EQ((*std::prev(reject))->GetOpcode(), pandasm::Opcode::LDA);
     EXPECT_EQ(CountOpcode(instructions, pandasm::Opcode::STA), 2U);
     EXPECT_EQ(CountOpcode(instructions, pandasm::Opcode::LDA), 2U);
+}
+
+/**
+ * @tc.name: optimize_bytecode_test_undefined_phi_input
+ * @tc.desc: A used register has different definitions in two predecessors and no definition in a third one.
+ *           IR construction must fail gracefully and leave the original bytecode unchanged.
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(OptimizeBytecodeTest, optimize_bytecode_test_undefined_phi_input, TestSize.Level1)
+{
+    const auto source = R"(
+        .language ECMAScript
+        .function any func_main_0(any a0, any a1, any a2) <static> {
+            lda a0
+            jeqz jump_label_0
+            lda a1
+            jeqz jump_label_1
+            lda a0
+            sta v2
+            jmp jump_label_0
+        jump_label_1:
+            lda a1
+            sta v2
+        jump_label_0:
+            lda a2
+            jeqz jump_label_2
+            jmp jump_label_3
+        jump_label_2:
+            ldundefined
+            sta v2
+        jump_label_3:
+            lda v2
+            return
+        }
+    )";
+
+    panda::pandasm::Parser parser;
+    auto res = parser.Parse(source);
+    ASSERT_TRUE(res.HasValue());
+    auto &program = res.Value();
+    const std::string fun_name = "func_main_0:(any,any,any)";
+    auto it = program.function_table.find(fun_name);
+    ASSERT_NE(it, program.function_table.end());
+    const auto instructions_before = InstructionsToString(it->second.ins);
+
+    const std::string abc_file_name = "undefinedPhiInput.abc";
+    panda::pandasm::AsmEmitter::PandaFileToPandaAsmMaps panda_file_to_asm_maps {};
+    ASSERT_TRUE(panda::pandasm::AsmEmitter::Emit(abc_file_name, program, nullptr, &panda_file_to_asm_maps, false));
+    EXPECT_FALSE(panda::bytecodeopt::OptimizeBytecode(&program, &panda_file_to_asm_maps, abc_file_name, true));
+    EXPECT_EQ(instructions_before, InstructionsToString(it->second.ins));
+}
+
+/**
+ * @tc.name: optimize_bytecode_test_defined_phi_inputs
+ * @tc.desc: The same control flow with the register defined before the first branch remains optimizable.
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(OptimizeBytecodeTest, optimize_bytecode_test_defined_phi_inputs, TestSize.Level1)
+{
+    const auto source = R"(
+        .language ECMAScript
+        .function any func_main_0(any a0, any a1, any a2) <static> {
+            lda a2
+            sta v2
+            lda a0
+            jeqz jump_label_0
+            lda a1
+            jeqz jump_label_1
+            lda a0
+            sta v2
+            jmp jump_label_0
+        jump_label_1:
+            lda a1
+            sta v2
+        jump_label_0:
+            lda a2
+            jeqz jump_label_2
+            jmp jump_label_3
+        jump_label_2:
+            ldundefined
+            sta v2
+        jump_label_3:
+            lda v2
+            return
+        }
+    )";
+
+    panda::pandasm::Parser parser;
+    auto res = parser.Parse(source);
+    ASSERT_TRUE(res.HasValue());
+    auto &program = res.Value();
+    const std::string fun_name = "func_main_0:(any,any,any)";
+    auto it = program.function_table.find(fun_name);
+    ASSERT_NE(it, program.function_table.end());
+    const auto instructions_before = InstructionsToString(it->second.ins);
+
+    EmitAndOptimize("definedPhiInputs.abc", program);
+    EXPECT_NE(instructions_before, InstructionsToString(it->second.ins));
+}
+
+/**
+ * @tc.name: optimize_bytecode_test_undefined_register
+ * @tc.desc: A directly used register without a definition must not cause an assertion or null dereference.
+ *           The optimizer must leave the original bytecode unchanged.
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(OptimizeBytecodeTest, optimize_bytecode_test_undefined_register, TestSize.Level1)
+{
+    const auto source = R"(
+        .language ECMAScript
+        .function any func_main_0(any a0, any a1, any a2) <static> {
+            lda a0
+            jeqz jump_label_0
+            lda a1
+            sta v2
+        jump_label_0:
+            lda v2
+            return
+        }
+    )";
+
+    panda::pandasm::Parser parser;
+    auto res = parser.Parse(source);
+    ASSERT_TRUE(res.HasValue());
+    auto &program = res.Value();
+    const std::string fun_name = "func_main_0:(any,any,any)";
+    auto it = program.function_table.find(fun_name);
+    ASSERT_NE(it, program.function_table.end());
+    const auto instructions_before = InstructionsToString(it->second.ins);
+
+    const std::string abc_file_name = "undefinedRegister.abc";
+    panda::pandasm::AsmEmitter::PandaFileToPandaAsmMaps panda_file_to_asm_maps {};
+    ASSERT_TRUE(panda::pandasm::AsmEmitter::Emit(abc_file_name, program, nullptr, &panda_file_to_asm_maps, false));
+    EXPECT_FALSE(panda::bytecodeopt::OptimizeBytecode(&program, &panda_file_to_asm_maps, abc_file_name, true));
+    EXPECT_EQ(instructions_before, InstructionsToString(it->second.ins));
 }
 }  // namespace panda::bytecodeopt

@@ -24,6 +24,7 @@ namespace panda::compiler {
  * Resolve phi instructions in the given graph. Resolving phi is:
  *  - remove phi if it has only SafePoint in users
  *  - if phi has no type, then set type determined from its inputs
+ *  - return false if a phi with inconsistent inputs has real users, since such a phi cannot be resolved
  */
 class PhiResolver {
 public:
@@ -39,7 +40,7 @@ public:
     NO_COPY_SEMANTIC(PhiResolver);
     ~PhiResolver() = default;
 
-    void Run()
+    bool Run()
     {
         dead_marker_ = graph_->NewMarker();
         for (auto bb : graph_->GetBlocksRPO()) {
@@ -50,13 +51,10 @@ public:
                 if (inst->IsMarked(dead_marker_)) {
                     continue;
                 }
-                // A phi with type may still be inconsistent (inputs count != preds count) if some
-                // inputs were skipped during FixInstructions (pred def was nullptr) and the type
-                // was set afterwards by SetTypeRec. Such an inconsistent phi must not be skipped,
-                // otherwise it survives with a broken cfg-preds/phi-inputs invariant and crashes
-                // downstream consumers (GraphChecker, GraphCloner, LivenessAnalyzer).
-                if ((inst->HasType() && inst->GetInputsCount() == inst->GetBasicBlock()->GetPredsBlocks().size()) ||
-                    (!inst->GetUsers().Empty() && CheckPhiInputs(inst))) {
+                // Typed phis can also have missing inputs: SetTypeRec may type them before this pass.
+                // They must not bypass resolution and reach graph consumers with broken CFG mapping.
+                bool is_inconsistent = inst->IsPhi() && HasInconsistentInputs(inst);
+                if (!is_inconsistent && (inst->HasType() || (!inst->GetUsers().Empty() && CheckPhiInputs(inst)))) {
                     continue;
                 }
                 CleanUp();
@@ -88,6 +86,10 @@ public:
                         phi->SetMarker(dead_marker_);
                         phi->GetBasicBlock()->RemoveInst(phi);
                     }
+                } else if (is_inconsistent) {
+                    // A real user needs a value for every predecessor. Keeping this phi would violate the
+                    // CFG/phi invariant, while fabricating an input would change the bytecode semantics.
+                    has_inconsistent_phi_ = true;
                 } else {
                     SetTypeByInputs(inst);
                     ASSERT(inst->HasType() || (inst->IsCatchPhi() && !inst->CastToCatchPhi()->IsAcc()));
@@ -96,6 +98,7 @@ public:
             }
         }
         graph_->EraseMarker(dead_marker_);
+        return !has_inconsistent_phi_;
     }
 
 private:
@@ -106,6 +109,12 @@ private:
         has_save_state_inst_only_ = true;
         marker_ = graph_->NewMarker();
     }
+
+    static bool HasInconsistentInputs(const Inst *phi)
+    {
+        return phi->GetInputsCount() != phi->GetBasicBlock()->GetPredsBlocks().size();
+    }
+
     static void SetTypeByInputs(Inst *inst)
     {
         if (inst->IsCatchPhi() && inst->CastToCatchPhi()->IsAcc()) {
@@ -229,6 +238,7 @@ private:
     Marker marker_ {UNDEF_MARKER};
     Marker dead_marker_ {UNDEF_MARKER};
     bool has_save_state_inst_only_ {true};
+    bool has_inconsistent_phi_ {false};
 };
 }  // namespace panda::compiler
 

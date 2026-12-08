@@ -694,7 +694,7 @@ HWTEST_F(IrBuilderTest, nestedTryCatchAbc, testing::ext::TestSize.Level1)
     });
 }
 
-HWTEST_F(IrBuilderTest, phiResolverRemovesTypedPhiWithInconsistentInputs, testing::ext::TestSize.Level1)
+HWTEST_F(IrBuilderTest, PhiResolverRemovesTypedPhiWithInconsistentInputs, testing::ext::TestSize.Level1)
 {
     ArenaAllocator allocator {SpaceType::SPACE_TYPE_COMPILER};
     ArenaAllocator local_allocator {SpaceType::SPACE_TYPE_COMPILER, nullptr, true};
@@ -717,25 +717,17 @@ HWTEST_F(IrBuilderTest, phiResolverRemovesTypedPhiWithInconsistentInputs, testin
     auto *phi = graph->CreateInstPhi();
     phi->SetType(DataType::INT32);
     bb3->AppendPhi(phi);
-    phi->AppendInput(c0);  // only ONE input for TWO preds - the inconsistency to be resolved
-    
-    // The phi's only user is a SaveState - exactly the shape produced by
-    // IrBuilder when a register is only live in the stack-map.
-    auto *ss = graph->CreateInstSaveState();
-    ss->SetMethod(0U);
-    ss->SetPc(0U);
-    bb3->AppendInst(ss);
-    ss->AppendInput(phi);
+    phi->AppendInput(c0);  // One input for two predecessors.
+
+    auto *save_state = graph->CreateInstSaveState();
+    save_state->SetMethod(0U);
+    save_state->SetPc(0U);
+    bb3->AppendInst(save_state);
+    save_state->AppendInput(phi);
 
     PhiResolver resolver(graph);
-    resolver.Run();
-
-    // The inconsistent typed Phi must not survive PhiResolver: it has to be
-    // removed (its only user is a SaveState, so cleanup is legal).
-    for (auto bb : graph->GetBlocksRPO()) {
-        for (auto inst : bb->AllInsts()) {
-            ASSERT_FALSE(inst->IsPhi());
-        }
-    }
+    EXPECT_TRUE(resolver.Run());
+    EXPECT_EQ(bb3->GetFirstPhi(), nullptr);
+    EXPECT_EQ(save_state->GetInputsCount(), 0U);
 }
-} // namespace panda::compiler
+}  // namespace panda::compiler

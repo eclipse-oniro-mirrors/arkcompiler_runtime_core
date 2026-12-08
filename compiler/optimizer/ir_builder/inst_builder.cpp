@@ -86,6 +86,7 @@ void InstBuilder::UpdateDefs()
         for (size_t vreg = 0; vreg < GetVRegsCount(); vreg++) {
             Inst *value = nullptr;
             bool different = false;
+            bool has_value = false;
             for (auto pred_bb : current_bb_->GetPredsBlocks()) {
                 // When irreducible loop header is visited before it's back-edge, phi should be created,
                 // since we do not know if definitions are different at this point
@@ -94,9 +95,13 @@ void InstBuilder::UpdateDefs()
                     different = true;
                     break;
                 }
-                if (value == nullptr) {
-                    value = defs_[pred_bb->GetId()][vreg];
-                } else if (value != defs_[pred_bb->GetId()][vreg]) {
+                auto pred_value = defs_[pred_bb->GetId()][vreg];
+                if (!has_value) {
+                    // A missing definition still represents predecessor state: if another predecessor defines
+                    // the register, a phi is required to represent the different states.
+                    value = pred_value;
+                    has_value = true;
+                } else if (value != pred_value) {
                     different = true;
                     break;
                 }
@@ -226,11 +231,9 @@ void InstBuilder::FixInstructions()
                 }
                 auto pred = defs_[pred_bb->GetId()][inst->GetLinearNumber()];
                 if (pred == nullptr) {
-                    // If any input of phi instruction is not defined then we append a zero constant instead.
-                    // Skipping the input breaks the cfg-preds/phi-inputs one-to-one invariant: if the phi is
-                    // later typed by SetTypeRec, PhiResolver skips its removal (HasType) and the inconsistent
-                    // phi crashes downstream consumers (GraphChecker, GraphCloner, LivenessAnalyzer).
-                    pred = FindOrCreate32BitConstant(0);
+                    // Keep the inputs that exist so PhiResolver can remove a dead phi. If the phi has real
+                    // users, IR construction cannot preserve the original bytecode semantics and must fail.
+                    continue;
                 }
                 inst->AppendInput(pred);
             }
@@ -258,7 +261,13 @@ void InstBuilder::FixInstructions()
     }
     // Resolve dead and inconsistent phi instructions
     PhiResolver phi_resolver(GetGraph());
-    phi_resolver.Run();
+    if (!phi_resolver.Run()) {
+        // A register without a definition in every predecessor has real users. The graph cannot represent
+        // the original bytecode faithfully, so ask the bytecode optimizer to keep the method unchanged.
+        failed_ = true;
+        COMPILER_LOG(ERROR, IR_BUILDER) << "Phi with an inconsistent input list has real users";
+        return;
+    }
     ResolveConstants();
     CleanupCatchPhis();
 }

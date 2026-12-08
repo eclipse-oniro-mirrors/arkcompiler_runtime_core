@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2022 Huawei Device Co., Ltd.
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -166,13 +166,9 @@ private:
 
     Inst *GetDefinition(size_t vreg)
     {
-        ASSERT(vreg < current_defs_->size());
-        ASSERT((*current_defs_)[vreg] != nullptr);
-
         if (vreg >= current_defs_->size() || (*current_defs_)[vreg] == nullptr) {
-            failed_ = true;
-            COMPILER_LOG(ERROR, IR_BUILDER) << "GetDefinition failed for verg " << vreg;
-            return nullptr;
+            COMPILER_LOG(ERROR, IR_BUILDER) << "GetDefinition failed for vreg " << vreg;
+            return GetMissingDefinition();
         }
         return (*current_defs_)[vreg];
     }
@@ -180,13 +176,22 @@ private:
     Inst *GetDefinitionAcc()
     {
         auto *acc_inst = (*current_defs_)[VREGS_AND_ARGS_COUNT];
-        ASSERT(acc_inst != nullptr);
-
         if (acc_inst == nullptr) {
-            failed_ = true;
             COMPILER_LOG(ERROR, IR_BUILDER) << "GetDefinitionAcc failed";
+            return GetMissingDefinition();
         }
         return acc_inst;
+    }
+
+    /**
+     * Return a dummy input for malformed bytecode with a missing register or accumulator definition.
+     * The graph is marked as failed and will be discarded; the dummy only prevents null dereferences while
+     * the current instruction is being built.
+     */
+    Inst *GetMissingDefinition()
+    {
+        failed_ = true;
+        return GetGraph()->FindOrCreateConstant<uint64_t>(0);
     }
 
     auto FindOrCreate32BitConstant(uint32_t value)
