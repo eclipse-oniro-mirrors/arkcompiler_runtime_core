@@ -442,11 +442,13 @@ TEST(linkertests, CallDeleteDependencyFromConfigFileNotExist)
     TestSts("classcall_doublefile", {"dependency.ats.abc", "bedependent.ats.abc"}, false, opts);
 }
 
-TEST(linkertests, CallDeleteDependencyFromEntryFile)
+class LinkerEntryFileTest : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(LinkerEntryFileTest, CallDeleteDependencyFromEntryFile)
 {
     StripOptions opts;
     opts.stripUnused = true;
-    opts.stripUnusedSkiplist = "\"dependency.ats\"";
+    opts.stripUnusedSkiplist = GetParam();
     TestStsConfig config;
     config.entryPoint = "dependency.ETSGLOBAL::main";
     TestSts("classcall_doublefile", {"dependency.ats.abc", "bedependent.ats.abc"}, true, opts, config);
@@ -457,6 +459,10 @@ TEST(linkertests, CallDeleteDependencyFromEntryFile)
     const std::string abcFilePathPrefix = "data/output/classcall_doublefile/";
     VerifyDeletedDependencies(abcFilePathPrefix + "linked.abc", allowedClasses, notAllowedClasses);
 }
+
+INSTANTIATE_TEST_SUITE_P(FileEntryFormats, LinkerEntryFileTest,
+                         ::testing::Values("dependency.ats", "dependency.ets", "dependency.sts",
+                                           "@data/ets/classcall_doublefile/fileconfig.txt"));
 
 TEST(linkertests, CallDeleteDependencyFromEntryFileNotExist)
 {

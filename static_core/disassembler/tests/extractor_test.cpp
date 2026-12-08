@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2024 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -74,5 +74,53 @@ TEST(ExtractorTest, LineNumberTable)
     ASSERT_EQ(lineTable[3].offset, 4);
     ASSERT_EQ(lineTable[3].line, 6);
 }
+
+// Line numbers intentionally distinct from the generated disassembly's numbering.
+constexpr uint32_t CUSTOM_FIRST_SOURCE_LINE = 41U;
+constexpr uint32_t CUSTOM_SECOND_SOURCE_LINE = 73U;
+
+class SourceFileExtractorTest : public testing::TestWithParam<const char *> {};
+
+TEST_P(SourceFileExtractorTest, PreserveSourceFileAndLineNumbers)
+{
+    const char *source = R"(
+        .function void func() {
+            nop
+            return.void
+        }
+    )";
+    auto program = ark::pandasm::Parser().Parse(source, GetParam());
+    ASSERT_TRUE(program);
+
+    auto &functions = program.Value().functionStaticTable;
+    ASSERT_EQ(functions.size(), 1U);
+    auto &instructions = functions.begin()->second.ins;
+    ASSERT_EQ(instructions.size(), 2U);
+    // Use source lines distinct from the generated disassembly's line numbers.
+    instructions[0].insDebug.SetLineNumber(CUSTOM_FIRST_SOURCE_LINE);
+    instructions[1].insDebug.SetLineNumber(CUSTOM_SECOND_SOURCE_LINE);
+
+    auto pf = ark::pandasm::AsmEmitter::Emit(program.Value());
+    ASSERT_NE(pf, nullptr);
+
+    bool generatedDisassemblySource = false;
+    ark::disasm::DisasmBackedDebugInfoExtractor extractor(
+        *pf, [&generatedDisassemblySource](auto, auto) { generatedDisassemblySource = true; });
+
+    auto idList = extractor.GetMethodIdList();
+    ASSERT_EQ(idList.size(), 1U);
+    auto id = idList[0];
+
+    EXPECT_STREQ(extractor.GetSourceFile(id), GetParam());
+    const auto &lineTable = extractor.GetLineNumberTable(id);
+    ASSERT_EQ(lineTable.size(), 2U);
+    EXPECT_EQ(lineTable[0].offset, 0U);
+    EXPECT_EQ(lineTable[0].line, CUSTOM_FIRST_SOURCE_LINE);
+    EXPECT_EQ(lineTable[1].offset, 1U);
+    EXPECT_EQ(lineTable[1].line, CUSTOM_SECOND_SOURCE_LINE);
+    EXPECT_FALSE(generatedDisassemblySource);
+}
+
+INSTANTIATE_TEST_SUITE_P(SourceFileExtensions, SourceFileExtractorTest, testing::Values("src/Foo.ats", "src/Foo.ets"));
 
 }  // namespace ark::disasm::test

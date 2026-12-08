@@ -30,7 +30,7 @@ test_ets_files = [
 
 foreach(file, test_ets_files) {
   ets2abc_gen_abc("gen_${file}_abc") {
-    test_ets = "${test_ets_path}${file}.ets"
+    test_ets = "${test_ets_path}${file}.ats"
     test_abc = "$target_out_dir/${file}.abc"
 
     # Only targets in this file can depend on this.

@@ -29,7 +29,7 @@ template("ets2abc_mass_gen_abc") {
 
   foreach(file, invoker.src_file_list) {
     ets2abc_gen_abc("gen_${file}_abc") {
-      test_ets = "${invoker.src_root_dir}/${file}.ets"
+      test_ets = "${invoker.src_root_dir}/${file}.ats"
       test_abc = "${target_out_dir}/${file}.abc"
 
       # Only targets in this file can depend on this.
