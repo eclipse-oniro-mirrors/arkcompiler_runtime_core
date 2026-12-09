@@ -219,6 +219,11 @@ set(ETS_RUNTIME_SOURCES
     ${PANDA_ETS_PLUGIN_SOURCE}/stdlib/native/core/intl_relative_time_format_cache.cpp
     ${PANDA_ETS_PLUGIN_SOURCE}/stdlib/native/core/intl_language_tag.cpp
     ${PANDA_ETS_PLUGIN_SOURCE}/stdlib/native/core/process.cpp
+    ${PANDA_ETS_PLUGIN_SOURCE}/hprof/heap_snapshot.cpp
+    ${PANDA_ETS_PLUGIN_SOURCE}/hprof/string_hashmap.cpp
+    ${PANDA_ETS_PLUGIN_SOURCE}/hprof/file_stream.cpp
+    ${PANDA_ETS_PLUGIN_SOURCE}/hprof/heap_snapshot_dump.cpp
+    ${PANDA_ETS_PLUGIN_SOURCE}/hprof/heap_snapshot_json_serializer.cpp
 )
 
 get_directory_property(CURRENT_DEFS DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} COMPILE_DEFINITIONS)

@@ -38,7 +38,10 @@ public:
 
 private:
     panda_file::SourceLang lang_;
+
+    void EnumerateRecordProperties(const ObjectHeader *object, const PropertyHandler &handler);
     static constexpr std::string_view ETS_BIGINT_CLASSNAME = "std.core.BigInt";
+    static constexpr std::string_view ETS_RECORD_CLASSNAME = "std.core.Record";
 };
 
 class PtDynamicDefaultExtension : public PtLangExt {

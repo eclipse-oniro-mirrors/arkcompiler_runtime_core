@@ -127,6 +127,8 @@ private:
     Expected<Profile, std::string> ProfilerStop();
     HeapSnapshotModel HeapProfilerTakeSnapshot();
 
+    Expected<bool, std::string> DumpHeapSnapshot(PtThread thread);
+
     ALWAYS_INLINE bool CheckVmDead() REQUIRES_SHARED(vmDeathLock_)
     {
         if (UNLIKELY(isVmDead_)) {

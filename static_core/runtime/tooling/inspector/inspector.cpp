@@ -45,6 +45,10 @@
 #include "types/remote_object.h"
 #include "types/remote_object_type.h"
 #include "types/scope.h"
+#include "plugins/ets/hprof/heap_profiler.h"
+#if defined(ENABLE_DUMP_IN_FAULTLOG) && defined(PANDA_WITH_ETS)
+#include "faultloggerd_client.h"
+#endif
 
 using namespace std::placeholders;  // NOLINT(google-build-using-namespace)
 
@@ -912,6 +916,39 @@ HeapSnapshotModel Inspector::HeapProfilerTakeSnapshot()
     return HeapSnapshotModel {std::move(nodes), std::move(edges), std::move(roots)};
 }
 
+Expected<bool, std::string> Inspector::DumpHeapSnapshot([[maybe_unused]] PtThread thread)
+{
+#if defined(ENABLE_DUMP_IN_FAULTLOG) && defined(PANDA_WITH_ETS)
+    os::memory::ReadLockHolder lock(vmDeathLock_);
+    if (CheckVmDead() || thread == PtThread::NONE) {
+        return Unexpected(std::string("Invalid heap snapshot session"));
+    }
+    auto *debuggableThread = GetDebuggableThread(thread);
+    if (debuggableThread == nullptr) {
+        return Unexpected(std::string("Heap snapshot thread is unavailable"));
+    }
+
+    bool result = false;
+    auto dump = [thread, &result](ObjectRepository &) {
+        auto *current = ManagedThread::GetCurrent();
+        if (current == nullptr || current != thread.GetManagedThread()) {
+            return;
+        }
+        int32_t fd = RequestFileDescriptor(static_cast<int32_t>(FaultLoggerType::JS_HEAP_SNAPSHOT));
+        result = ark::ets::hprof::HeapProfiler::DumpHeapSnapshot({}, fd);
+    };
+    if (!TryExecRequest(*debuggableThread, dump)) {
+        return Unexpected(std::string("Could not suspend heap snapshot thread"));
+    }
+    if (!result) {
+        return Unexpected(std::string("DumpHeapSnapshot failed"));
+    }
+    return true;
+#else
+    return Unexpected(std::string("DumpHeapSnapshot unsupported"));
+#endif
+}
+
 void Inspector::DebuggerEnable()
 {
     os::memory::WriteLockHolder lock(debuggerEventsLock_);
@@ -970,6 +1007,7 @@ void Inspector::RegisterMethodHandlers()
     inspectorServer_.OnCallProfilerSetSamplingInterval(std::bind(&Inspector::ProfilerSetSamplingInterval, this, _1));
     inspectorServer_.OnCallProfilerStart(std::bind(&Inspector::ProfilerStart, this));
     inspectorServer_.OnCallProfilerStop(std::bind(&Inspector::ProfilerStop, this));
+    inspectorServer_.OnCallDumpHeapSnapshot(std::bind(&Inspector::DumpHeapSnapshot, this, _1));
     inspectorServer_.OnCallHeapProfilerEnable();
     inspectorServer_.OnCallHeapProfilerDisable();
     inspectorServer_.OnCallHeapProfilerTakeHeapSnapshot(std::bind(&Inspector::HeapProfilerTakeSnapshot, this));

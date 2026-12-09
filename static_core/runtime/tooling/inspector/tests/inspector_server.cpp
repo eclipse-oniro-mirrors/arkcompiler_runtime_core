@@ -939,6 +939,29 @@ TEST_F(ServerTest, OnCallRuntimeRunIfWaitingForDebugger)
     });
 }
 
+TEST_F(ServerTest, OnCallDumpHeapSnapshot)
+{
+    inspectorServer.CallTargetAttachedToTarget(g_mthread);
+
+    EXPECT_CALL(server, OnCallMock("DumpHeapSnapshot.start", testing::_)).WillOnce([](testing::Unused, auto handler) {
+        JsonObject empty;
+        auto res = handler(g_sessionId, empty);
+        ResultHolder result;
+        GetResult(std::move(res), result);
+        ASSERT_THAT(*result, JsonProperties());
+        ASSERT_TRUE(g_handlerCalled);
+    });
+
+    auto dumpHeapSnapshot = [](PtThread thread) -> Expected<bool, std::string> {
+        g_handlerCalled = true;
+        if (thread.GetId() != g_mthread.GetId()) {
+            return Unexpected(std::string("Not equal"));
+        }
+        return true;
+    };
+
+    inspectorServer.OnCallDumpHeapSnapshot(dumpHeapSnapshot);
+}
 }  // namespace ark::tooling::inspector::test
 
 // NOLINTEND

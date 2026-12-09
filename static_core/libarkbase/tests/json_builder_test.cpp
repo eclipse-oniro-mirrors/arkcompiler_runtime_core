@@ -63,6 +63,72 @@ TEST(JsonBuilderTest, StringifiesNumbers)
     EXPECT_THAT(1669214558498U, StringifiesAs("1669214558498"));
 }
 
+TEST(JsonBuilderTest, StringifiesShortestDecimals)
+{
+    EXPECT_THAT(5e-324, StringifiesAs("5e-324"));  // Number.MIN_VALUE
+    EXPECT_THAT(4.9406564584124654e-324, StringifiesAs("5e-324"));
+    EXPECT_THAT(-5e-324, StringifiesAs("-5e-324"));
+    EXPECT_THAT(std::numeric_limits<double>::max(), StringifiesAs("1.7976931348623157e+308"));
+    EXPECT_THAT(1e21, StringifiesAs("1e+21"));
+    EXPECT_THAT(1.23e47, StringifiesAs("1.23e+47"));
+    EXPECT_THAT(1234567.0, StringifiesAs("1234567"));  // was lossy "1.23457e+06"
+    EXPECT_THAT(0.30000000000000004,
+                StringifiesAs("0.30000000000000004"));  // was lossy "0.3"
+    EXPECT_THAT(0.3F, StringifiesAs("0.3"));
+}
+
+TEST(JsonBuilderTest, ShortestDecimalStringConvertsNonFiniteAndZero)
+{
+    EXPECT_EQ(ShortestDecimalString(std::numeric_limits<double>::quiet_NaN()), "NaN");
+    EXPECT_EQ(ShortestDecimalString(std::numeric_limits<double>::infinity()), "Infinity");
+    EXPECT_EQ(ShortestDecimalString(-std::numeric_limits<double>::infinity()), "-Infinity");
+    EXPECT_EQ(ShortestDecimalString(0.0), "0");
+    EXPECT_EQ(ShortestDecimalString(-0.0), "0");
+    EXPECT_EQ(ShortestDecimalString(0.0F), "0");
+    EXPECT_EQ(ShortestDecimalString(-0.0F), "0");
+}
+
+TEST(JsonBuilderTest, ShortestDecimalStringFollowsEcmaNotationRules)
+{
+    // The notation follows the ECMA-262 rules used by the ArkTS runtimes: plain notation for
+    // decimal exponents in (-6, 21], scientific otherwise (exponent with a sign and no
+    // leading zeroes).
+    EXPECT_EQ(ShortestDecimalString(10000000000.0), "10000000000");  // 1e10
+    EXPECT_EQ(ShortestDecimalString(1e20), "100000000000000000000");
+    EXPECT_EQ(ShortestDecimalString(1e-6), "0.000001");
+    EXPECT_EQ(ShortestDecimalString(1e-7), "1e-7");
+    EXPECT_EQ(ShortestDecimalString(0.000015259021896696422), "0.000015259021896696422");
+    EXPECT_EQ(ShortestDecimalString(1e21), "1e+21");
+    EXPECT_EQ(ShortestDecimalString(1.23e47), "1.23e+47");
+    EXPECT_EQ(ShortestDecimalString(-1e10), "-10000000000");
+}
+
+TEST(JsonBuilderTest, ShortestDecimalStringIsTheShortestRoundTripForm)
+{
+    EXPECT_EQ(ShortestDecimalString(4.9406564584124654e-324), "5e-324");
+    EXPECT_EQ(ShortestDecimalString(std::numeric_limits<double>::max()), "1.7976931348623157e+308");
+    // At this power of two, rounding to nearest at each precision misses the shortest representation.
+    EXPECT_EQ(ShortestDecimalString(0x1p-1017), "7.120236347223045e-307");
+    EXPECT_EQ(ShortestDecimalString(1234567.0), "1234567");
+    EXPECT_EQ(ShortestDecimalString(10000.0), "10000");
+    EXPECT_EQ(ShortestDecimalString(0.3F), "0.3");
+    EXPECT_EQ(ShortestDecimalString(1234567.0F), "1234567");
+    EXPECT_EQ(ShortestDecimalString(1e-6F), "0.000001");
+    EXPECT_EQ(ShortestDecimalString(1e-7F), "1e-7");
+    EXPECT_EQ(ShortestDecimalString(std::numeric_limits<float>::max()), "3.4028235e+38");
+    // Zeroes are padded to the decimal exponent (ECMA-262 rule 6), like the runtimes do.
+    EXPECT_EQ(ShortestDecimalString(764628944955671838720.0), "764628944955671800000");
+}
+
+TEST(JsonBuilderTest, ShortestScientificFallbackHandlesRoundingBoundaries)
+{
+    EXPECT_EQ(ark::internal::ShortestScientificFallback(0.3F), "3e-01");
+    EXPECT_EQ(ark::internal::ShortestScientificFallback(1.25), "1.25e+00");
+    EXPECT_EQ(ark::internal::ShortestScientificFallback(0x1p-1017), "7.120236347223045e-307");
+    EXPECT_EQ(ark::internal::ShortestScientificFallback(-0x1p-1017), "-7.120236347223045e-307");
+    EXPECT_EQ(ark::internal::ShortestScientificFallback(std::numeric_limits<double>::max()), "1.7976931348623157e+308");
+}
+
 TEST(JsonBuilderTest, StringifiesStrings)
 {
     EXPECT_THAT("", StringifiesAs(R"("")"));

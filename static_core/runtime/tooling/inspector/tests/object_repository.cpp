@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2023-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2023-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -135,22 +135,6 @@ TEST_F(ObjectRepositoryTest, S)
     auto invObj = obj.CreateObject(TypedValue::Invalid());
     ASSERT_THAT(ToJson(invObj), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "undefined"}));
 
-    auto boolObj = obj.CreateObject(TypedValue::U1(true));
-    ASSERT_THAT(ToJson(boolObj), GetPrimitiveProperties<JsonObject::BoolT>("boolean", true));
-
-    auto numObj = obj.CreateObject(TypedValue::U16(U16_VALUE));
-    ASSERT_THAT(ToJson(numObj), GetPrimitiveProperties<JsonObject::NumT>("number", U16_VALUE));
-
-    auto negObj = obj.CreateObject(TypedValue::I32(I32_VALUE));
-    ASSERT_THAT(ToJson(negObj), GetPrimitiveProperties<JsonObject::NumT>("number", I32_VALUE));
-
-    auto hugeObj = obj.CreateObject(TypedValue::I64(I64_VALUE));
-    ASSERT_THAT(ToJson(hugeObj),
-                GetPrimitiveProperties<JsonObject::StringT>("bigint", "200000000000002", "unserializableValue"));
-
-    auto doubObj = obj.CreateObject(TypedValue::F64(F64_VALUE));
-    ASSERT_THAT(ToJson(doubObj), GetPrimitiveProperties<JsonObject::NumT>("number", testing::DoubleEq(F64_VALUE)));
-
     auto globObj1 = obj.CreateGlobalObject();
     ASSERT_THAT(ToJson(globObj1), GetObjectProperties("[Global]", "Global object", "0"));
 
@@ -186,6 +170,36 @@ TEST_F(ObjectRepositoryTest, S)
     auto idThis = objThis->GetObjectId();
     ASSERT_TRUE(idThis.has_value());
     ASSERT_EQ(idThis.value(), 1U);
+}
+
+TEST_F(ObjectRepositoryTest, PrimitiveValues)
+{
+    ObjectRepository obj;
+
+    auto boolObj = obj.CreateObject(TypedValue::U1(true));
+    ASSERT_THAT(ToJson(boolObj), GetPrimitiveProperties<JsonObject::BoolT>("boolean", true));
+
+    auto numObj = obj.CreateObject(TypedValue::U16(U16_VALUE));
+    ASSERT_THAT(ToJson(numObj), GetPrimitiveProperties<JsonObject::NumT>("number", U16_VALUE));
+
+    auto negObj = obj.CreateObject(TypedValue::I32(I32_VALUE));
+    ASSERT_THAT(ToJson(negObj), GetPrimitiveProperties<JsonObject::NumT>("number", I32_VALUE));
+
+    auto hugeObj = obj.CreateObject(TypedValue::I64(I64_VALUE));
+    ASSERT_THAT(ToJson(hugeObj),
+                GetPrimitiveProperties<JsonObject::StringT>("bigint", "200000000000002", "unserializableValue"));
+
+    auto doubObj = obj.CreateObject(TypedValue::F64(F64_VALUE));
+    ASSERT_THAT(ToJson(doubObj), JsonProperties(JsonProperty<JsonObject::StringT> {"type", "number"},
+                                                JsonProperty<JsonObject::NumT> {"value", testing::DoubleEq(F64_VALUE)},
+                                                JsonProperty<JsonObject::StringT> {"description", "6.547"}));
+
+    // Floats keep their own formatting, like the runtime's Float::toString.
+    auto floatObj = obj.CreateObject(TypedValue::F32(0.3F));
+    ASSERT_THAT(ToJson(floatObj),
+                JsonProperties(JsonProperty<JsonObject::StringT> {"type", "number"},
+                               JsonProperty<JsonObject::NumT> {"value", testing::DoubleNear(0.3F, 1e-7)},
+                               JsonProperty<JsonObject::StringT> {"description", "0.3"}));
 }
 
 TEST_F(ObjectRepositoryTest, TestFrameObjectNoThis)
