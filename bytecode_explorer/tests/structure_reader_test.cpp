@@ -154,6 +154,15 @@ TEST(DynamicNameParserTest, ParsesInlineAndNestedScopeNamesFromTheDynamicGrammar
     EXPECT_EQ(nestedAnonymous->parentKinds, std::vector<EntityKind>({EntityKind::FUNCTION}));
 }
 
+TEST(DynamicNameParserTest, CallableDisplayNameRendersTheSharedForms)
+{
+    EXPECT_EQ(CallableDisplayName(""), "<anonymous>");
+    EXPECT_EQ(CallableDisplayName("^1"), "<anonymous ^1>");
+    EXPECT_EQ(CallableDisplayName("CardType"), "CardType");
+    EXPECT_EQ(CallableDisplayName("importComponent"), "importComponent");
+    EXPECT_EQ(CallableDisplayName("foo^1"), "foo");
+}
+
 TEST(DynamicNameParserTest, PreservesDuplicatedIndexedScopesInHierarchyKeys)
 {
     const std::vector<std::string> scopes {"Worker"};

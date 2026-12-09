@@ -359,14 +359,29 @@ TEST(PhysicalReaderTest, CopiesAnnotationElementNamesTagsAndValues)
     EXPECT_TRUE(route->elements.front().decoded);
 }
 
-TEST(PhysicalReaderTest, InventoriesLiteralArraysWithoutFabricatingTheirExtent)
+TEST(PhysicalReaderTest, WalksLiteralArraysAndRecordsTheirRealExtent)
 {
     const auto program = ReadProgram(BYTECODE_EXPLORER_STRUCTURE_TEST_ABC);
     ASSERT_FALSE(program.literalArrays.empty());
     for (const auto &literal : program.literalArrays) {
         EXPECT_GT(literal.valueCount, 0U);
-        EXPECT_EQ(literal.range.size, 0U);
+        EXPECT_GT(literal.range.size, 0U);
         EXPECT_LT(literal.range.offset, program.fileSize);
+        EXPECT_TRUE(literal.range.IsValidFor(program.fileSize));
+    }
+}
+
+TEST(PhysicalReaderTest, WalkedLiteralArraysRecordPairNumberedLiterals)
+{
+    const auto program = ReadProgram(BYTECODE_EXPLORER_STRUCTURE_TEST_ABC);
+    ASSERT_FALSE(program.literalArrays.empty());
+    for (const auto &literal : program.literalArrays) {
+        ASSERT_FALSE(literal.literals.empty());
+        // Literals sit at the pair-stepped positions the reference walk reports:
+        // 0, 2, 4, ... in declaration order.
+        for (size_t index = 0U; index < literal.literals.size(); ++index) {
+            EXPECT_EQ(literal.literals[index].literal, 2U * static_cast<uint32_t>(index));
+        }
     }
 }
 

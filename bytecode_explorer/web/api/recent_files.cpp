@@ -33,6 +33,22 @@ std::string FileNameOf(const std::string &path)
     return slash == std::string::npos ? path : path.substr(slash + 1U);
 }
 
+// Existence check whose narrow-string conversion never escapes. Stored paths are
+// UTF-8; on Windows the plain path(const std::string&) constructor converts
+// through the active code page and can throw for names that are valid UTF-8 but
+// not valid multibyte sequences there. Route the check through u8path (the same
+// conversion the document open uses) and treat a failed conversion as a missing
+// file instead of failing the listing.
+bool PathExists(const std::string &path)
+{
+    std::error_code error;
+    try {
+        return std::filesystem::exists(std::filesystem::u8path(path), error);
+    } catch (const std::exception &) {
+        return false;
+    }
+}
+
 int64_t NowMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -69,9 +85,8 @@ std::vector<RecentFileEntry> RecentFiles::List() const
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<RecentFileEntry> existing;
     existing.reserve(entries_.size());
-    std::error_code error;
     for (const auto &entry : entries_) {
-        if (std::filesystem::exists(entry.path, error)) {
+        if (PathExists(entry.path)) {
             existing.push_back(entry);
         }
     }

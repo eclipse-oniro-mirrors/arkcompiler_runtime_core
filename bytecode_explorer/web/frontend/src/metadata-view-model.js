@@ -28,6 +28,7 @@ const UINT64_MAX = 0xffff_ffff_ffff_ffffn;
 const UINT32_MAX = 0xffff_ffff;
 const MAX_INLINE_ITEMS = 256;
 const MAX_PAGE_ENTITY_IDS = 4096;
+const MAX_DETAIL_LITERALS = 256;
 const MAX_PREVIEW_BYTES = 512;
 const MAX_DETAIL_BYTES = 64 * 1024;
 const MAX_QUERY_BYTES = 256;
@@ -357,6 +358,50 @@ function applyObjectDetailValue(object, model) {
   }
 }
 
+// Detail rows also carry an optional literals/literalsTruncated pair with the decoded
+// literal-array literal list; one without the other is a contract violation.
+function parseMetadataLiteral(value, label) {
+  const parsed = requireObject(value, label);
+  return Object.freeze({
+    literal: parseWireInteger(parsed.literal, `${label} literal`, UINT32_MAX),
+    tag: requireString(parsed.tag, `${label} tag`, 32, false),
+    value: requireString(parsed.value, `${label} value`, MAX_DETAIL_BYTES),
+    range: parseRange(parsed.range, `${label} range`),
+  });
+}
+
+// Detail rows may carry the method-only owner entity list that gates the
+// disassembly navigation of the association row: owners are a subset of the
+// visible entity ids and keep the association list's ascending order.
+function applyObjectDetailOwners(object, model) {
+  if (!Object.hasOwn(object, 'ownerEntityIds')) {
+    return;
+  }
+  const ownerEntityIds = parseEntityIds(object.ownerEntityIds, 'Metadata object ownerEntityIds');
+  const associated = new Set(model.entityIds);
+  let previous = null;
+  for (const entityId of ownerEntityIds) {
+    if (!associated.has(entityId) || (previous !== null && BigInt(entityId) <= previous)) {
+      fail('Metadata object ownerEntityIds');
+    }
+    previous = BigInt(entityId);
+  }
+  model.ownerEntityIds = ownerEntityIds;
+}
+
+function applyObjectDetailLiterals(object, model) {
+  const hasLiterals = Object.hasOwn(object, 'literals');
+  const hasLiteralsTruncated = Object.hasOwn(object, 'literalsTruncated');
+  if (hasLiterals !== hasLiteralsTruncated) {
+    fail('Metadata object detail literals');
+  }
+  if (hasLiterals) {
+    model.literals = freezeArray(requireArray(object.literals, 'Metadata object literals', MAX_DETAIL_LITERALS)
+      .map((literal, index) => parseMetadataLiteral(literal, `Metadata object literal ${index}`)));
+    model.literalsTruncated = requireBoolean(object.literalsTruncated, 'Metadata object literalsTruncated');
+  }
+}
+
 export function parseMetadataObject(wire) {
   const object = requireObject(wire, 'Metadata object');
   const identity = parseObjectIdentity(object);
@@ -376,6 +421,8 @@ export function parseMetadataObject(wire) {
     diagnosticsTruncated,
   };
   applyObjectDetailValue(object, model);
+  applyObjectDetailLiterals(object, model);
+  applyObjectDetailOwners(object, model);
   return Object.freeze(model);
 }
 
@@ -456,6 +503,12 @@ export function parseMetadataObjectDetail(wire) {
   const object = parseMetadataObject(envelope);
   if (!Object.hasOwn(object, 'value')) {
     fail('Metadata object detail value');
+  }
+  // Method details require the owner list that gates disassembly navigation;
+  // other kinds never carry the extension.
+  const hasOwners = Object.hasOwn(object, 'ownerEntityIds');
+  if (object.kind === 'Method' ? !hasOwners : hasOwners) {
+    fail('Metadata object detail ownerEntityIds');
   }
   return Object.freeze({ documentId, object });
 }

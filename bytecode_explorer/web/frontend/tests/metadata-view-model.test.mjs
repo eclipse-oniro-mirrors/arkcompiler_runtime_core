@@ -26,6 +26,7 @@ import {
   objectsPath,
   parseHex,
   parseMetadataObject,
+  parseMetadataObjectDetail,
   parseMetadataObjectPage,
   parseMetadataReference,
   parseMetadataReferencePage,
@@ -332,4 +333,88 @@ test('the object window keeps five pages and reports the collapsed prefix', () =
   ], { revision: '8' })), true);
   assert.equal(revised.pages.length, 1);
   assert.equal(revised.droppedBefore, 0);
+});
+
+test('parses literal-array detail literals and enforces the pair contract', () => {
+  const literals = [
+    { literal: 0, tag: 'STRING', value: "'create'", range: { offset: '0x304', size: 5 } },
+    { literal: 2, tag: 'INTEGER', value: '7', range: { offset: '0x309', size: 5 } },
+  ];
+  const parsed = parseMetadataObject(objectWire('Literal Array', '0x300', {
+    value: null, valueTruncated: false, literals, literalsTruncated: false,
+  }));
+  assert.equal(parsed.value, null);
+  assert.equal(parsed.literals.length, 2);
+  assert.deepEqual(parsed.literals[0], {
+    literal: 0n, tag: 'STRING', value: "'create'", range: { offset: 0x304n, size: 5 },
+  });
+  assert.deepEqual(parsed.literals[1], {
+    literal: 2n, tag: 'INTEGER', value: '7', range: { offset: 0x309n, size: 5 },
+  });
+  assert.equal(parsed.literalsTruncated, false);
+  assert.equal(Object.isFrozen(parsed.literals), true);
+  assert.equal(Object.isFrozen(parsed.literals[0]), true);
+
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', { literals })), /literals/i);
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', { literalsTruncated: false })), /literals/i);
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', {
+    literals: [{ tag: 'STRING', value: 'x' }], literalsTruncated: false,
+  })), /literal/i);
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', {
+    literals: [{ literal: -1, tag: 'STRING', value: 'x' }], literalsTruncated: false,
+  })), /literal/i);
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', {
+    literals: [{ literal: 0, tag: '', value: 'x' }], literalsTruncated: false,
+  })), /tag/i);
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', {
+    literals: [{ literal: 0, tag: 'STRING', value: 7 }], literalsTruncated: false,
+  })), /value/i);
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', {
+    literals: [{ literal: 0, tag: 'STRING', value: 'x' }], literalsTruncated: false,
+  })), /range/i);
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', {
+    literals: [{ literal: 0, tag: 'STRING', value: 'x', range: { offset: '0x304', size: 0 } }],
+    literalsTruncated: false,
+  })), /range/i);
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', {
+    literals: [{ literal: 0, tag: 'STRING', value: 'x', range: { offset: '0x304' } }],
+    literalsTruncated: false,
+  })), /range/i);
+  const many = Array.from({ length: 257 }, () => ({ literal: 0, tag: 'STRING', value: 'x' }));
+  assert.throws(() => parseMetadataObject(objectWire('Literal Array', '0x300', {
+    literals: many, literalsTruncated: true,
+  })), /literals/i);
+});
+
+test('parses method detail owner entities and enforces the ownership contract', () => {
+  const parsed = parseMetadataObject(objectWire('Method', '0x300', {
+    entityIds: ['65', '68'], ownerEntityIds: ['65'],
+  }));
+  assert.deepEqual(parsed.ownerEntityIds, ['65']);
+  assert.equal(Object.isFrozen(parsed.ownerEntityIds), true);
+
+  // Owners must be a subset of the visible association list and keep its order.
+  assert.throws(() => parseMetadataObject(objectWire('Method', '0x300', {
+    entityIds: ['65', '68'], ownerEntityIds: ['900'],
+  })), /ownerEntityIds/i);
+  assert.throws(() => parseMetadataObject(objectWire('Method', '0x300', {
+    entityIds: ['65', '68'], ownerEntityIds: ['68', '65'],
+  })), /ownerEntityIds/i);
+
+  // Method details require the owner list; other kinds never carry it.
+  assert.throws(() => parseMetadataObjectDetail({
+    apiVersion: 1, documentId: 'document-one', ...objectWire('Method', '0x300'),
+    value: null, valueTruncated: false,
+  }), /ownerEntityIds/i);
+  assert.throws(() => parseMetadataObjectDetail({
+    apiVersion: 1, documentId: 'document-one', ...objectWire('String', '0x300'),
+    ownerEntityIds: ['65'], value: null, valueTruncated: false,
+  }), /ownerEntityIds/i);
+  const detail = parseMetadataObjectDetail({
+    apiVersion: 1, documentId: 'document-one', ...objectWire('Method', '0x300', {
+      entityIds: ['65'], ownerEntityIds: ['65'],
+    }),
+    value: null, valueTruncated: false,
+  });
+  assert.deepEqual(detail.object.ownerEntityIds, ['65']);
 });

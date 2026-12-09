@@ -15,6 +15,9 @@
 
 const MAX_U64 = 0xffff_ffff_ffff_ffffn;
 
+// Canonical hexadecimal method offset, matching the wire form of backing ranges.
+const CANONICAL_HEX = /^0x(?:0|[1-9a-f][0-9a-f]*)$/i;
+
 function requireEntityId(entityId) {
   if (typeof entityId !== 'string' || !/^[1-9][0-9]*$/.test(entityId)) {
     throw new TypeError('workbench entity id must be a non-zero decimal string');
@@ -82,4 +85,26 @@ export async function loadExecutableWorkbenchViews({
   }
   onCfg(cfg, methodOffset);
   return { stale: false, methodOffset };
+}
+
+// Retained executable METHOD targets of a multi-target structure node, derived
+// from its backing entries: METHOD companions keep the canonical file offset a
+// disassembly-by-name request needs, while CODE companions of the same methods
+// are skipped. Backing order follows the file, so the picks stay ascending.
+export function retainedExecutableTargets(node) {
+  if (node === null || typeof node !== 'object' || !Array.isArray(node.backing)) {
+    throw new TypeError('retained targets require a structure node with a backing array');
+  }
+  const targets = [];
+  for (const entry of node.backing) {
+    if (entry === null || typeof entry !== 'object' || entry.kind !== 'Method') {
+      continue;
+    }
+    const offset = entry.range?.offset;
+    if (typeof offset !== 'string' || !CANONICAL_HEX.test(offset)) {
+      throw new TypeError(`Method backing entry has an invalid range offset: ${JSON.stringify(offset)}`);
+    }
+    targets.push({ name: String(entry.name ?? ''), offset });
+  }
+  return targets;
 }

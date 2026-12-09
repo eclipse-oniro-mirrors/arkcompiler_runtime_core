@@ -88,7 +88,12 @@ LoadedDocumentResult BuildDocumentModels(const std::string &path, const Document
     if (!BeginLoadStage(options, DocumentLoadStage::METADATA)) {
         return LoadCancelled();
     }
-    auto metadata = MetadataCatalog::Build(loaded.document->File(), physical.Value(), *loaded.structure);
+    // The catalog budget scales with the file size; the resolved budget is recorded so
+    // the reference index reuses the exact same limit.
+    auto metadataLimits = MetadataLimits::AdaptiveForFileSize(loaded.summary.fileSize);
+    loaded.metadataBudgetBytes = metadataLimits.maxPersistentBytes;
+    auto metadata =
+        MetadataCatalog::Build(loaded.document->File(), physical.Value(), *loaded.structure, metadataLimits);
     if (!metadata.HasValue()) {
         return LoadedDocumentResult::Failure(metadata.Error());
     }

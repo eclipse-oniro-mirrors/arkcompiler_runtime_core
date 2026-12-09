@@ -17,7 +17,6 @@
 
 #include "core/reader/annotation_analyzer.h"
 
-#include <filesystem>
 #include <optional>
 #include <sstream>
 #include <utility>
@@ -31,6 +30,16 @@ std::optional<FileRange> RangeFor(uint64_t offset, uint64_t size, uint64_t fileS
     return range.IsValidFor(fileSize) ? std::make_optional(range) : std::nullopt;
 }
 
+// Extracts the file name from a UTF-8 path with byte-level separator handling.
+// A std::filesystem::path round-trip would convert the narrow string through the
+// active Windows code page, which throws "Illegal byte sequence" for names that
+// are valid UTF-8 but not valid multibyte sequences in that code page.
+std::string FileNameOf(const std::string &path)
+{
+    const auto separator = path.find_last_of("/\\");
+    return separator == std::string::npos ? path : path.substr(separator + 1U);
+}
+
 }  // namespace
 
 HierarchyBuilder::HierarchyBuilder(std::string path, const PhysicalProgram &program)
@@ -40,7 +49,7 @@ HierarchyBuilder::HierarchyBuilder(std::string path, const PhysicalProgram &prog
 
 bool HierarchyBuilder::Initialize()
 {
-    EntityNode root(NextId(), INVALID_ENTITY_ID, EntityKind::FILE, std::filesystem::path(path_).filename().string());
+    EntityNode root(NextId(), INVALID_ENTITY_ID, EntityKind::FILE, FileNameOf(path_));
     root.internalName = path_;
     root.primaryRange = RangeFor(0U, program_.fileSize, program_.fileSize);
     if (root.primaryRange.has_value()) {

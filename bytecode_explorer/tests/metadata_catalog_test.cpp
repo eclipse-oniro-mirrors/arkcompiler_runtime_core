@@ -31,7 +31,16 @@
 #include <iterator>
 #include <limits>
 #include <set>
+#include <string_view>
 #include <unistd.h>
+
+namespace panda::bytecode_explorer {
+
+// File-local helper of metadata_catalog.cpp, declared here so its terminal-extraction forms
+// stay pinned by tests even though no test fixture exercises unclassified method batches.
+std::string MethodPreviewText(std::string_view name);
+
+}  // namespace panda::bytecode_explorer
 
 namespace panda::bytecode_explorer::test {
 
@@ -175,6 +184,193 @@ private:
     uint32_t stringOffset_ {0U};
 };
 
+// Rebuilds the first literal array of a real ABC file as one ARRAY_U8 element
+// run: valueCount, run tag, element count and the elements themselves.
+class TemporaryArrayRunLiteralAbc final {
+public:
+    explicit TemporaryArrayRunLiteralAbc(const std::string &sourcePath)
+    {
+        std::ifstream input(sourcePath, std::ios::binary);
+        std::vector<char> bytes {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        EXPECT_GE(bytes.size(), sizeof(TestAbcHeader));
+        if (bytes.size() < sizeof(TestAbcHeader)) {
+            return;
+        }
+        TestAbcHeader header {};
+        header = ReadPod<TestAbcHeader>(bytes.data());
+        EXPECT_GT(header.literalArrayCount, 0U);
+        EXPECT_LE(static_cast<uint64_t>(header.literalArrayIndexOffset) + sizeof(uint32_t), bytes.size());
+        if (header.literalArrayCount == 0U ||
+            static_cast<uint64_t>(header.literalArrayIndexOffset) + sizeof(uint32_t) > bytes.size()) {
+            return;
+        }
+        literalOffset_ = ReadPod<uint32_t>(bytes.data() + header.literalArrayIndexOffset);
+        constexpr size_t patchSize = sizeof(uint32_t) + 1U + sizeof(uint32_t) + 3U;
+        EXPECT_LE(static_cast<uint64_t>(literalOffset_) + patchSize, bytes.size());
+        if (static_cast<uint64_t>(literalOffset_) + patchSize > bytes.size()) {
+            return;
+        }
+
+        constexpr uint32_t valueCount = 2U;
+        WritePod(bytes.data() + literalOffset_, valueCount);
+        size_t cursor = literalOffset_ + sizeof(uint32_t);
+        bytes[cursor] = static_cast<char>(panda_file::LiteralTag::ARRAY_U8);
+        WritePod(bytes.data() + cursor + 1U, 3U);
+        bytes[cursor + 1U + sizeof(uint32_t)] = static_cast<char>(0x01U);
+        bytes[cursor + 1U + sizeof(uint32_t) + 1U] = static_cast<char>(0x02U);
+        bytes[cursor + 1U + sizeof(uint32_t) + 2U] = static_cast<char>(0x03U);
+
+        char path[] = "/tmp/ark_bytecode_explorer_array_run_XXXXXX";
+        const int fd = mkstemp(path);
+        EXPECT_NE(fd, -1);
+        if (fd == -1) {
+            return;
+        }
+        path_ = path;
+        EXPECT_EQ(write(fd, bytes.data(), bytes.size()), static_cast<ssize_t>(bytes.size()));
+        EXPECT_EQ(close(fd), 0);
+    }
+
+    ~TemporaryArrayRunLiteralAbc()
+    {
+        if (!path_.empty()) {
+            EXPECT_EQ(unlink(path_.c_str()), 0);
+        }
+    }
+
+    const std::string &Path() const
+    {
+        return path_;
+    }
+
+    uint32_t LiteralOffset() const
+    {
+        return literalOffset_;
+    }
+
+private:
+    std::string path_;
+    uint32_t literalOffset_ {0U};
+};
+
+// Rebuilds the first literal array of a real ABC file as a two-pair object
+// template — STRING key, INTEGER value, STRING key, BOOL value — with the two
+// keys decoded from appended one-character strings.
+class TemporaryObjectTemplateLiteralAbc final {
+public:
+    explicit TemporaryObjectTemplateLiteralAbc(const std::string &sourcePath)
+    {
+        std::vector<char> bytes;
+        TestAbcHeader header {};
+        if (!ReadTemplateSource(sourcePath, &bytes, &header)) {
+            return;
+        }
+        AppendOneCharString(bytes, 'x', &firstStringOffset_);
+        AppendOneCharString(bytes, 'y', &secondStringOffset_);
+        header.fileSize = static_cast<uint32_t>(bytes.size());
+        WritePod(bytes.data(), header);
+        WriteTemplateEntries(bytes);
+
+        char path[] = "/tmp/ark_bytecode_explorer_object_template_XXXXXX";
+        const int fd = mkstemp(path);
+        EXPECT_NE(fd, -1);
+        if (fd == -1) {
+            return;
+        }
+        path_ = path;
+        EXPECT_EQ(write(fd, bytes.data(), bytes.size()), static_cast<ssize_t>(bytes.size()));
+        EXPECT_EQ(close(fd), 0);
+    }
+
+    ~TemporaryObjectTemplateLiteralAbc()
+    {
+        if (!path_.empty()) {
+            EXPECT_EQ(unlink(path_.c_str()), 0);
+        }
+    }
+
+    const std::string &Path() const
+    {
+        return path_;
+    }
+
+    uint32_t LiteralOffset() const
+    {
+        return literalOffset_;
+    }
+
+    uint32_t FirstStringOffset() const
+    {
+        return firstStringOffset_;
+    }
+
+    uint32_t SecondStringOffset() const
+    {
+        return secondStringOffset_;
+    }
+
+private:
+    // Reads the source ABC, validates the header and the first literal array
+    // extent, and records the offset that the rebuilt template overwrites.
+    bool ReadTemplateSource(const std::string &sourcePath, std::vector<char> *bytes, TestAbcHeader *header)
+    {
+        std::ifstream input(sourcePath, std::ios::binary);
+        bytes->assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        EXPECT_GE(bytes->size(), sizeof(TestAbcHeader));
+        if (bytes->size() < sizeof(TestAbcHeader)) {
+            return false;
+        }
+        *header = ReadPod<TestAbcHeader>(bytes->data());
+        EXPECT_GT(header->literalArrayCount, 0U);
+        EXPECT_LE(static_cast<uint64_t>(header->literalArrayIndexOffset) + sizeof(uint32_t), bytes->size());
+        if (header->literalArrayCount == 0U ||
+            static_cast<uint64_t>(header->literalArrayIndexOffset) + sizeof(uint32_t) > bytes->size()) {
+            return false;
+        }
+        literalOffset_ = ReadPod<uint32_t>(bytes->data() + header->literalArrayIndexOffset);
+        constexpr size_t patchSize = sizeof(uint32_t) + 3U * (1U + sizeof(uint32_t)) + 2U;
+        EXPECT_LE(static_cast<uint64_t>(literalOffset_) + patchSize, bytes->size());
+        if (static_cast<uint64_t>(literalOffset_) + patchSize > bytes->size()) {
+            return false;
+        }
+        return true;
+    }
+
+    // Appends a one-character NUL-terminated string and records its offset.
+    static void AppendOneCharString(std::vector<char> &bytes, char value, uint32_t *offset)
+    {
+        *offset = static_cast<uint32_t>(bytes.size());
+        bytes.push_back(static_cast<char>(2U));
+        bytes.push_back(value);
+        bytes.push_back('\0');
+    }
+
+    // Overwrites the first literal array with the four-slot template payload:
+    // STRING key, INTEGER value, STRING key, BOOL value.
+    void WriteTemplateEntries(std::vector<char> &bytes) const
+    {
+        constexpr uint32_t valueCount = 8U;
+        WritePod(bytes.data() + literalOffset_, valueCount);
+        size_t cursor = literalOffset_ + sizeof(uint32_t);
+        bytes[cursor] = static_cast<char>(panda_file::LiteralTag::STRING);
+        WritePod(bytes.data() + cursor + 1U, firstStringOffset_);
+        cursor += 1U + sizeof(uint32_t);
+        bytes[cursor] = static_cast<char>(panda_file::LiteralTag::INTEGER);
+        WritePod(bytes.data() + cursor + 1U, 7U);
+        cursor += 1U + sizeof(uint32_t);
+        bytes[cursor] = static_cast<char>(panda_file::LiteralTag::STRING);
+        WritePod(bytes.data() + cursor + 1U, secondStringOffset_);
+        cursor += 1U + sizeof(uint32_t);
+        bytes[cursor] = static_cast<char>(panda_file::LiteralTag::BOOL);
+        bytes[cursor + 1U] = static_cast<char>(1U);
+    }
+
+    std::string path_;
+    uint32_t literalOffset_ {0U};
+    uint32_t firstStringOffset_ {0U};
+    uint32_t secondStringOffset_ {0U};
+};
+
 class TemporaryTruncatedLiteralStringAbc final {
 public:
     explicit TemporaryTruncatedLiteralStringAbc(const std::string &sourcePath)
@@ -303,6 +499,16 @@ private:
     uint32_t stringOffset_ {0U};
 };
 
+TEST(MetadataCatalogTest, MethodPreviewTextTakesTheTerminalBehindTheLastPresentSeparator)
+{
+    EXPECT_EQ(MethodPreviewText("importComponent"), "importComponent");
+    EXPECT_EQ(MethodPreviewText("&@record&1.2.4.importComponent"), "importComponent");
+    EXPECT_EQ(MethodPreviewText("#path#terminal"), "terminal");
+    EXPECT_EQ(MethodPreviewText("&a.b#c.d"), "d");
+    EXPECT_EQ(MethodPreviewText("foo^1"), "foo");
+    EXPECT_EQ(MethodPreviewText("#~@0>@1*^4**#"), "<anonymous>");
+}
+
 TEST(MetadataCatalogTest, BuildsThreeStableKindsFromTheRealDynamicAbc)
 {
     auto loaded = LoadExplorerDocument(BYTECODE_EXPLORER_STRUCTURE_TEST_ABC);
@@ -326,7 +532,7 @@ TEST(MetadataCatalogTest, BuildsThreeStableKindsFromTheRealDynamicAbc)
               objects.end());
 }
 
-TEST(MetadataCatalogTest, LiteralArraysWithUnknownExtentExposeNoNavigableRange)
+TEST(MetadataCatalogTest, LiteralArraysExposeTheirWalkedExtentAsNavigableRange)
 {
     auto loaded = LoadExplorerDocument(BYTECODE_EXPLORER_STRUCTURE_TEST_ABC);
     ASSERT_TRUE(loaded.HasValue()) << loaded.Error().Message();
@@ -336,7 +542,9 @@ TEST(MetadataCatalogTest, LiteralArraysWithUnknownExtentExposeNoNavigableRange)
             continue;
         }
         ++literalArrays;
-        EXPECT_FALSE(object.range.has_value());
+        ASSERT_TRUE(object.range.has_value());
+        EXPECT_GT(object.range->size, 0U);
+        EXPECT_TRUE(object.range->IsValidFor(loaded.Value().document->File().GetHeader()->file_size));
     }
     EXPECT_GT(literalArrays, 0U);
 }
@@ -375,6 +583,18 @@ TEST(MetadataCatalogTest, BudgetExhaustionProducesAPartialCatalogWithoutFailingT
     ASSERT_TRUE(catalog.HasValue());
     EXPECT_TRUE(catalog.Value()->IsPartial());
     EXPECT_FALSE(catalog.Value()->Diagnostics().empty());
+}
+
+TEST(MetadataCatalogTest, AdaptiveBudgetScalesWithFileSizeSaturatesAndKeepsTheSmallFileFloor)
+{
+    // Small documents keep the fixed default; larger ones scale with the file size.
+    EXPECT_EQ(MetadataLimits::AdaptiveForFileSize(1U).maxPersistentBytes, MetadataLimits::DEFAULT_MAX_PERSISTENT_BYTES);
+    EXPECT_EQ(MetadataLimits::AdaptiveForFileSize(10U * 1024U * 1024U).maxPersistentBytes, 10U * 1024U * 1024U * 100U);
+    // The scaling saturates instead of overflowing for pathologically large inputs.
+    EXPECT_EQ(AdaptivePersistentBytesForFileSize(std::numeric_limits<uint64_t>::max() / 100U + 1U),
+              std::numeric_limits<uint64_t>::max());
+    EXPECT_EQ(AdaptivePersistentBytesForFileSize(std::numeric_limits<uint64_t>::max()),
+              std::numeric_limits<uint64_t>::max());
 }
 
 TEST(MetadataCatalogTest, BudgetExhaustionDoesNotSuppressMandatoryValidation)
@@ -417,7 +637,7 @@ TEST(MetadataCatalogTest, BudgetExhaustionDoesNotSuppressMandatoryValidation)
     EXPECT_FALSE(invalidStructureCatalog.HasValue());
 }
 
-TEST(MetadataCatalogTest, InventoryOnlyLiteralArraysRetainValidatedSlotEvidenceWithoutInventingExtent)
+TEST(MetadataCatalogTest, InventoryOnlyLiteralArraysRetainWalkedExtentAndLiteralEvidence)
 {
     auto document = AbcDocument::Open(BYTECODE_EXPLORER_STRUCTURE_NO_SCOPE_TEST_ABC);
     ASSERT_TRUE(document.HasValue());
@@ -441,11 +661,13 @@ TEST(MetadataCatalogTest, InventoryOnlyLiteralArraysRetainValidatedSlotEvidenceW
             inventoryOnly.begin(), inventoryOnly.end(),
             [sourceOffset = source.range.offset](const auto &literal) { return literal.range.offset == sourceOffset; });
         ASSERT_NE(snapshot, inventoryOnly.end());
-        EXPECT_EQ(snapshot->range.size, 0U);
         if (excludedOffsets.find(static_cast<uint32_t>(source.range.offset)) != excludedOffsets.end()) {
+            // Module data is inventoried but never walked, so it keeps no extent.
+            EXPECT_EQ(snapshot->range.size, 0U);
             EXPECT_TRUE(snapshot->metadataReferences.empty());
             continue;
         }
+        EXPECT_GT(snapshot->range.size, 0U);
         ASSERT_EQ(snapshot->metadataReferences.size(), source.metadataReferences.size());
         for (size_t index = 0U; index < source.metadataReferences.size(); ++index) {
             const auto &expected = source.metadataReferences[index];
@@ -476,6 +698,105 @@ TEST(MetadataCatalogTest, InventoryOnlyLiteralArrayConsumesTagValueAsOneByteWith
     EXPECT_TRUE(literals.front().nestedArrayOffsets.empty());
 }
 
+TEST(MetadataCatalogTest, WalkedLiteralArrayRecordsItsLiteralsAndRealExtent)
+{
+    TemporaryTagValueLiteralAbc fixture(BYTECODE_EXPLORER_STRUCTURE_NO_SCOPE_TEST_ABC);
+    auto document = AbcDocument::Open(fixture.Path());
+    ASSERT_TRUE(document.HasValue()) << document.Error().Message();
+    std::vector<PhysicalLiteralArray> literals;
+
+    EXPECT_NO_THROW(literals = LiteralArrayReader::Read(document.Value()->File(), {fixture.LiteralOffset()}, {}, {}));
+
+    ASSERT_EQ(literals.size(), 1U);
+    const auto &literal = literals.front();
+    // One TAGVALUE payload byte plus one string id: two decoded literals at the
+    // pair-numbered positions the reference walk reports.
+    ASSERT_EQ(literal.literals.size(), 2U);
+    EXPECT_EQ(literal.literals[0].literal, 0U);
+    EXPECT_EQ(literal.literals[0].tag, PhysicalLiteralTag::TAGVALUE);
+    EXPECT_EQ(literal.literals[0].value, 0x7FU);
+    EXPECT_TRUE(literal.literals[0].elements.empty());
+    EXPECT_EQ(literal.literals[1].literal, 2U);
+    EXPECT_EQ(literal.literals[1].tag, PhysicalLiteralTag::STRING);
+    EXPECT_EQ(literal.literals[1].value, fixture.StringOffset());
+    EXPECT_TRUE(literal.literals[1].elements.empty());
+    // Each entry's own bytes sit right after the count: the TAGVALUE pair is
+    // its tag plus one payload byte, the STRING pair follows with tag plus u32.
+    EXPECT_EQ(literal.literals[0].range.offset, fixture.LiteralOffset() + sizeof(uint32_t));
+    EXPECT_EQ(literal.literals[0].range.size, 2U);
+    EXPECT_EQ(literal.literals[1].range.offset, fixture.LiteralOffset() + sizeof(uint32_t) + 2U);
+    EXPECT_EQ(literal.literals[1].range.size, 1U + sizeof(uint32_t));
+    // The walk consumed exactly the array bytes: valueCount, both tag/payload
+    // pairs — no extent is invented beyond the cursor.
+    EXPECT_EQ(literal.range.size, sizeof(uint32_t) + 3U + sizeof(uint32_t));
+}
+
+TEST(MetadataCatalogTest, DecodesArrayElementRunsAsOneTerminalLiteral)
+{
+    TemporaryArrayRunLiteralAbc fixture(BYTECODE_EXPLORER_STRUCTURE_NO_SCOPE_TEST_ABC);
+    auto document = AbcDocument::Open(fixture.Path());
+    ASSERT_TRUE(document.HasValue()) << document.Error().Message();
+    std::vector<PhysicalLiteralArray> literals;
+
+    EXPECT_NO_THROW(literals = LiteralArrayReader::Read(document.Value()->File(), {fixture.LiteralOffset()}, {}, {}));
+
+    ASSERT_EQ(literals.size(), 1U);
+    const auto &literal = literals.front();
+    // The run is one literal carrying its element count and decoded elements.
+    ASSERT_EQ(literal.literals.size(), 1U);
+    EXPECT_EQ(literal.literals[0].literal, 0U);
+    EXPECT_EQ(literal.literals[0].tag, PhysicalLiteralTag::ARRAY_U8);
+    EXPECT_EQ(literal.literals[0].value, 3U);
+    EXPECT_EQ(literal.literals[0].elements, (std::vector<uint64_t> {1U, 2U, 3U}));
+    EXPECT_TRUE(literal.methods.empty());
+    EXPECT_TRUE(literal.nestedArrayOffsets.empty());
+    // The run entry covers its own bytes: run tag, element count and elements.
+    EXPECT_EQ(literal.literals[0].range.offset, fixture.LiteralOffset() + sizeof(uint32_t));
+    EXPECT_EQ(literal.literals[0].range.size, 1U + sizeof(uint32_t) + 3U);
+    // ValueCount, run tag, element count and the elements themselves.
+    EXPECT_EQ(literal.range.size, sizeof(uint32_t) + 1U + sizeof(uint32_t) + 3U);
+}
+
+TEST(MetadataCatalogTest, ObjectTemplateLiteralArraysPreviewAsKeyedPairs)
+{
+    TemporaryObjectTemplateLiteralAbc fixture(BYTECODE_EXPLORER_STRUCTURE_NO_SCOPE_TEST_ABC);
+    auto loaded = LoadExplorerDocument(fixture.Path());
+    ASSERT_TRUE(loaded.HasValue()) << loaded.Error().Message();
+    const auto *object = loaded.Value().metadata->Find({MetadataKind::LITERAL_ARRAY, fixture.LiteralOffset()});
+    ASSERT_NE(object, nullptr);
+    EXPECT_EQ(object->preview, "{'x': 7, 'y': true}");
+    ASSERT_TRUE(object->range.has_value());
+    EXPECT_EQ(object->range->size, sizeof(uint32_t) + 3U * (1U + sizeof(uint32_t)) + 2U);
+}
+
+TEST(MetadataCatalogTest, LiteralArrayPreviewsUseTheKnownContentForms)
+{
+    auto loaded = LoadExplorerDocument(BYTECODE_EXPLORER_STRUCTURE_TEST_ABC);
+    ASSERT_TRUE(loaded.HasValue()) << loaded.Error().Message();
+    size_t literalArrays = 0U;
+    size_t classTemplates = 0U;
+    for (const auto &object : loaded.Value().metadata->Objects()) {
+        if (object.key.kind != MetadataKind::LITERAL_ARRAY) {
+            continue;
+        }
+        ++literalArrays;
+        // Every preview must render one of the known forms: an object template,
+        // a class template, an element run, a pair count or the bare kind.
+        const bool objectTemplate =
+            object.preview.size() >= 2U && object.preview.front() == '{' && object.preview.back() == '}';
+        const bool classTemplate = object.preview.find(" methods)") != std::string::npos;
+        const bool elementRun = object.preview.find(" elements") != std::string::npos;
+        const bool pairCount = object.preview.find(" pairs") != std::string::npos;
+        EXPECT_TRUE(objectTemplate || classTemplate || elementRun || pairCount || object.preview == "literal array")
+            << object.preview;
+        classTemplates += classTemplate ? 1U : 0U;
+    }
+    EXPECT_GT(literalArrays, 0U);
+    // The real sample carries class literal arrays whose method lists back the
+    // class-template rendering.
+    EXPECT_GT(classTemplates, 0U);
+}
+
 TEST(MetadataCatalogTest, LiteralStringEvidenceDoesNotDecodeItsOptionalTarget)
 {
     TemporaryTruncatedLiteralStringAbc fixture(BYTECODE_EXPLORER_STRUCTURE_NO_SCOPE_TEST_ABC);
@@ -501,7 +822,7 @@ TEST(MetadataCatalogTest, LiteralStringEvidenceDoesNotDecodeItsOptionalTarget)
     EXPECT_EQ(literal->metadataReferences.front().targetOffset, fixture.StringOffset());
 }
 
-TEST(MetadataCatalogTest, LiteralEvidenceUsesBoundedSlotContextInsteadOfTargetStringContent)
+TEST(MetadataCatalogTest, LiteralEvidenceUsesBoundedLiteralContextInsteadOfTargetStringContent)
 {
     auto document = AbcDocument::Open(BYTECODE_EXPLORER_STRUCTURE_NO_SCOPE_TEST_ABC);
     ASSERT_TRUE(document.HasValue());
@@ -511,8 +832,8 @@ TEST(MetadataCatalogTest, LiteralEvidenceUsesBoundedSlotContextInsteadOfTargetSt
 
     for (const auto &literal : physical.Value().literalArrays) {
         for (const auto &reference : literal.metadataReferences) {
-            const auto expected =
-                "literal array " + std::to_string(literal.range.offset) + " slot " + std::to_string(reference.ordinal);
+            const auto expected = "literal array " + std::to_string(literal.range.offset) + " literal " +
+                                  std::to_string(reference.ordinal);
             EXPECT_EQ(reference.sourceName, expected);
             EXPECT_LE(reference.sourceName.size(), 64U);
             ++referenceCount;

@@ -988,7 +988,11 @@ WebApi::WebApi(LoadedDocument document)
       cfgCache_(std::make_shared<WebCfgCache>()),
       structureCache_(std::make_shared<WebStructureCache>())
 {
-    metadataIndex_ = MetadataIndexService::Create(document_.document, document_.methods, document_.metadata);
+    MetadataIndexLimits indexLimits;
+    // Reuse the budget the loader resolved for the catalog so both stages share one limit.
+    indexLimits.maxPersistentBytes = document_.metadataBudgetBytes;
+    metadataIndex_ =
+        MetadataIndexService::Create(document_.document, document_.methods, document_.metadata, indexLimits);
     statistics_ = CreateStatistics(document_);
 }
 
@@ -1227,7 +1231,8 @@ std::string WebApi::SerializeMetadataObjectsPage(const std::string &documentId,
     return Dump(std::move(result));
 }
 
-std::string WebApi::SerializeMetadataObjectDetail(const std::string &documentId, const MetadataObjectDetail &detail)
+std::string WebApi::SerializeMetadataObjectDetail(const std::string &documentId, const MetadataObjectDetail &detail,
+                                                  const std::vector<EntityId> &ownerEntityIds)
 {
     MetadataJsonBudget budget;
     auto result = MetadataObjectJsonValue(detail.object, &budget, MAX_WEB_OBJECT_ENTITY_IDS);
@@ -1239,6 +1244,28 @@ std::string WebApi::SerializeMetadataObjectDetail(const std::string &documentId,
     result["valueTruncated"] =
         detail.valueTruncated ||
         (detail.value.has_value() && result.at("value").get_ref<const std::string &>().size() != detail.value->size());
+    // The literal list is a literal-array-only extension: other kinds never carry it.
+    if (detail.object.key.kind == MetadataKind::LITERAL_ARRAY) {
+        Json literals = Json::array();
+        for (const auto &literal : detail.literals) {
+            literals.push_back(Json {{"literal", literal.literal},
+                                     {"tag", literal.tag},
+                                     {"value", BoundedMetadataText(literal.value, MetadataLimits::MAX_DETAIL_BYTES)},
+                                     {"range", RangeJson(literal.range)}});
+        }
+        result["literals"] = std::move(literals);
+        result["literalsTruncated"] = detail.literalsTruncated;
+    }
+    // The owner list is a method-only extension: the disassembly navigation of the
+    // association row is offered only for entities that own the method, which is
+    // the same ownership check a disassembly request performs.
+    if (detail.object.key.kind == MetadataKind::METHOD) {
+        Json owners = Json::array();
+        for (const auto entityId : ownerEntityIds) {
+            owners.push_back(std::to_string(entityId));
+        }
+        result["ownerEntityIds"] = std::move(owners);
+    }
     return Dump(std::move(result));
 }
 
@@ -1286,7 +1313,20 @@ Result<std::string> WebApi::MetadataObjectJson(MetadataObjectKey key) const
     if (!detail.HasValue()) {
         return Result<std::string>::Failure(detail.Error());
     }
-    return Result<std::string>::Success(SerializeMetadataObjectDetail(documentId_, detail.Value()));
+    std::vector<EntityId> ownerEntityIds;
+    if (key.kind == MetadataKind::METHOD) {
+        // The visible association list is capped exactly like its serialization, so
+        // the owner subset stays a subsequence of the entity ids the client sees.
+        const auto count = std::min(detail.Value().object.entityIds.size(), MAX_WEB_OBJECT_ENTITY_IDS);
+        ownerEntityIds.reserve(count);
+        for (size_t index = 0U; index < count; ++index) {
+            const auto entityId = detail.Value().object.entityIds[index];
+            if (ResolveSelection(document_, entityId, key.offset).HasValue()) {
+                ownerEntityIds.push_back(entityId);
+            }
+        }
+    }
+    return Result<std::string>::Success(SerializeMetadataObjectDetail(documentId_, detail.Value(), ownerEntityIds));
 }
 
 Result<std::string> WebApi::MetadataReferencesJson(MetadataObjectKey key, std::optional<std::string> cursor,

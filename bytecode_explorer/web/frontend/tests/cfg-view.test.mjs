@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { cfgRequestPath, cfgSelectionKey } from '../src/cfg-view.js';
+import { cfgRequestPath, cfgSelectionKey, CfgView } from '../src/cfg-view.js';
 import { CfgCanvas } from '../src/cfg-canvas.js';
 
 class FakeElement {
@@ -78,4 +78,27 @@ test('CFG canvas collapsed preview renders the true last instruction PC', () => 
   } finally {
     globalThis.document = previousDocument;
   }
+});
+
+test('CFG summary mirrors every text into data-tip (truncation recovery, backlog #97)', () => {
+  const element = () => new FakeElement('div');
+  const summary = new FakeElement('div');
+  const view = new CfgView({
+    client: {},
+    elements: {
+      root: element(), viewport: element(), stage: element(), zoomLabel: element(),
+      summary, resetCurrent: element(), resetLayout: element(),
+      edgeLayer: element(), nodeLayer: element(),
+      zoomIn: element(), zoomOut: element(), actualSize: element(), fit: element(),
+    },
+    onStatus() {}, onError() {}, onClearError() {},
+  });
+
+  view.showUnavailable('No graph available for this entity');
+  assert.equal(summary.textContent, 'No graph available for this entity');
+  assert.equal(summary.dataset.tip, 'No graph available for this entity');
+
+  view.beginLoading('7', 'demo_geometry/Polygon.aVeryLongFunctionName', 0x10n);
+  assert.equal(summary.textContent, 'Building demo_geometry/Polygon.aVeryLongFunctionName…');
+  assert.equal(summary.dataset.tip, 'Building demo_geometry/Polygon.aVeryLongFunctionName…');
 });

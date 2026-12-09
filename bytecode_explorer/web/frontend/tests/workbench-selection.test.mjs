@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { loadExecutableWorkbenchViews } from '../src/workbench-selection.js';
+import { loadExecutableWorkbenchViews, retainedExecutableTargets } from '../src/workbench-selection.js';
 
 function deferred() {
   let resolve;
@@ -150,4 +150,38 @@ test('rapid switch-back invalidates each selection before either delayed request
   assert.deepEqual(await stale, { stale: true, methodOffset: null });
   second.resolve({ function: { methodOffset: '0x100' } });
   assert.deepEqual(await current, { stale: false, methodOffset: 0x100n });
+});
+
+test('retained executable targets keep only METHOD backing entries with canonical offsets', () => {
+  const node = {
+    id: '2740',
+    executableTargetCount: 7,
+    backing: [
+      { kind: 'Method', name: '#~@0>@1*^4**#', range: { offset: '0x48C7', size: 28 } },
+      { kind: 'Code', name: '#~@0>@1*^4**#', range: { offset: '0x5452B', size: 249 } },
+      { kind: 'Method', name: 'rerender', range: { offset: '0x48FF', size: 25 } },
+      { kind: 'Annotation', name: '_ESSlotNumberAnnotation', range: { offset: '0x260', size: 15 } },
+    ],
+  };
+  assert.deepEqual(retainedExecutableTargets(node), [
+    { name: '#~@0>@1*^4**#', offset: '0x48C7' },
+    { name: 'rerender', offset: '0x48FF' },
+  ]);
+  // Backing order is preserved, so the picker stays ascending by file offset.
+  const reversed = {
+    backing: [
+      { kind: 'Method', name: 'b', range: { offset: '0x200' } },
+      { kind: 'Method', name: 'a', range: { offset: '0x100' } },
+    ],
+  };
+  assert.deepEqual(retainedExecutableTargets(reversed).map((target) => target.name), ['b', 'a']);
+  assert.deepEqual(retainedExecutableTargets({ backing: [] }), []);
+  assert.throws(() => retainedExecutableTargets(null), /structure node with a backing array/);
+  assert.throws(() => retainedExecutableTargets({}), /structure node with a backing array/);
+  assert.throws(() => retainedExecutableTargets({
+    backing: [{ kind: 'Method', name: 'x', range: { offset: '48C7' } }],
+  }), /invalid range offset/);
+  assert.throws(() => retainedExecutableTargets({
+    backing: [{ kind: 'Method', name: 'x' }],
+  }), /invalid range offset/);
 });

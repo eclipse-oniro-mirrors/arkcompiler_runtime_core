@@ -767,7 +767,10 @@ export class MetadataView {
     button.dataset.key = key;
     button.setAttribute('aria-expanded', String(expanded));
     const preview = Object.hasOwn(object, 'preview') ? object.preview : 'Exact external target';
-    button.textContent = `${object.kind} ${canonicalMetadataHex(object.offset)} ${preview}`;
+    const identity = `${object.kind} ${canonicalMetadataHex(object.offset)}`;
+    // Literal arrays repeat their contents in the detail literal list, so catalog
+    // rows keep only the identity; other kinds surface their value/preview here.
+    button.textContent = object.kind === 'Literal Array' ? identity : `${identity} ${preview}`;
     button.addEventListener('click', () => this.#toggleObject(object, detached));
     const references = document.createElement('span');
     references.textContent = Object.hasOwn(object, 'referenceCount')
@@ -789,13 +792,19 @@ export class MetadataView {
     }
     const document = this.#elements.root.ownerDocument;
     const title = document.createElement('div');
-    title.textContent = `${this.#detail.kind} ${canonicalMetadataHex(this.#detail.offset)} ` +
-      `${this.#detail.value ?? this.#detail.preview}`;
+    const identity = `${this.#detail.kind} ${canonicalMetadataHex(this.#detail.offset)}`;
+    // Literal arrays repeat their contents in the literal list, so the detail title keeps
+    // only the identity; other kinds surface their value/preview only here.
+    title.textContent = this.#detail.kind === 'Literal Array'
+      ? identity
+      : `${identity} ${this.#detail.value ?? this.#detail.preview}`;
     container.append(title);
     for (const entityId of this.#detail.entityIds) {
       container.append(this.#navigationButton('Structure', 'structure', () =>
         this.#onStructure(frozenStructurePayload(entityId)), entityId));
-      if (this.#detail.kind === 'Method') {
+      // Disassembly navigation goes only to entities that own the method; a
+      // non-owning reference site stays reachable through the references page.
+      if (this.#detail.kind === 'Method' && this.#detail.ownerEntityIds.includes(entityId)) {
         container.append(this.#navigationButton('Disassembly', 'disassembly', () =>
           this.#onDisassembly(frozenDisassemblyPayload(entityId, this.#detail.offset)), entityId));
       }
@@ -813,6 +822,8 @@ export class MetadataView {
       more.textContent = hidden > 0 ? `+${hidden} more` : 'more';
       container.append(more);
     }
+    // The whole-range Hex button stays with the navigation buttons above the
+    // literal list; the per-row clicks below cover each entry's own bytes.
     if (this.#detail.range !== null) {
       container.append(this.#navigationButton('Hex', 'hex', () =>
         this.#onHex(frozenHexPayload({
@@ -823,6 +834,51 @@ export class MetadataView {
           entityIdsTruncated: this.#detail.entityIdsTruncated,
         }))));
     }
+    this.#renderLiterals(container);
+  }
+
+  // Renders the decoded literal list of a literal array. Each row jumps to the hex
+  // view and highlights that entry's own bytes (tag plus payload); string and
+  // method payloads stay navigable through the references panel.
+  #renderLiterals(container) {
+    const literals = this.#detail?.literals;
+    if (literals === undefined || literals.length === 0) {
+      return;
+    }
+    const document = this.#elements.root.ownerDocument;
+    const heading = document.createElement('div');
+    heading.className = 'metadata-literal-heading';
+    heading.textContent = `Literals (${literals.length})`;
+    container.append(heading);
+    const list = document.createElement('div');
+    list.className = 'metadata-literals';
+    for (const literal of literals) {
+      const row = document.createElement('div');
+      row.className = 'metadata-literal-row';
+      row.title = 'Show this literal in the hex view';
+      row.addEventListener('click', () => this.#onHex(frozenHexPayload({
+        kind: this.#detail.kind,
+        offset: this.#detail.offset,
+        range: literal.range,
+        entityIds: this.#detail.entityIds,
+        entityIdsTruncated: this.#detail.entityIdsTruncated,
+      })));
+      const label = document.createElement('span');
+      label.className = 'metadata-literal-tag';
+      label.textContent = `${literal.tag}`;
+      const text = document.createElement('span');
+      text.className = 'metadata-literal-value';
+      text.textContent = literal.value;
+      row.append(label, text);
+      list.append(row);
+    }
+    if (this.#detail.literalsTruncated) {
+      const more = document.createElement('span');
+      more.className = 'metadata-literal-more';
+      more.textContent = 'more literals omitted';
+      list.append(more);
+    }
+    container.append(list);
   }
 
   #renderReferences() {

@@ -338,8 +338,8 @@ async function resolveInitial(harness, { state = 'Building', page = objectPage()
   await flushMicrotasks();
 }
 
-async function selectObject(harness, index = 0) {
-  const key = metadataKey('String', BigInt(0x300 + index));
+async function selectObject(harness, index = 0, kind = 'String') {
+  const key = metadataKey(kind, BigInt(0x300 + index));
   const button = findElement(harness.elements.objects,
     (candidate) => candidate.dataset.action === 'expand' && candidate.dataset.key === key);
   assert.ok(button, `expected expand button for ${key}`);
@@ -633,6 +633,78 @@ test('Load More retains and renders at most five 100-row object pages', async ()
   assert.equal(harness.callbacks.statuses.at(-1), 'Showing 101–600 of 400 Metadata objects');
 });
 
+test('literal array rows and detail title keep only the identity; the literal list carries the content', async () => {
+  const harness = createHarness();
+  harness.view.show();
+  const page = { ...objectPage(), items: [objectWire(0, 'Literal Array'), objectWire(1)] };
+  await resolveInitial(harness, { state: 'Ready', page });
+  const literalRow = findElement(harness.elements.objects, (candidate) =>
+    candidate.dataset.action === 'expand' && candidate.dataset.key === metadataKey('Literal Array', 0x300n));
+  assert.equal(literalRow.textContent, 'Literal Array 0x300');
+  const stringRow = findElement(harness.elements.objects, (candidate) =>
+    candidate.dataset.action === 'expand' && candidate.dataset.key === metadataKey('String', 0x301n));
+  assert.equal(stringRow.textContent, 'String 0x301 String 1');
+  const selected = await selectObject(harness, 0, 'Literal Array');
+  // Mirrors the API contract: literals/literalsTruncated travel as a pair and the
+  // references page echoes the selected object's key.
+  selected.detail.resolve({
+    ...objectDetail(0),
+    ...objectWire(0, 'Literal Array'),
+    preview: "{'a': 1}",
+    value: null,
+    literals: [{ literal: 0, tag: 'STRING', value: "'a'", range: { offset: '0x304', size: 5 } }],
+    literalsTruncated: false,
+  });
+  selected.references.resolve({ ...referencePage(0), key: objectWire(0, 'Literal Array').key });
+  await flushMicrotasks();
+
+  assert.match(harness.elements.detail.textContent, /Literal Array 0x300/);
+  assert.equal(harness.elements.detail.textContent.includes("{'a': 1}"), false);
+  assert.match(harness.elements.detail.textContent, /Literals \(1\)/);
+  assert.ok(harness.elements.detail.textContent.includes("'a'"));
+  assert.deepEqual(harness.callbacks.errors, []);
+});
+
+test('literal rows jump to the hex view with their own byte range', async () => {
+  const harness = createHarness();
+  harness.view.show();
+  const page = { ...objectPage(), items: [objectWire(0, 'Literal Array')] };
+  await resolveInitial(harness, { state: 'Ready', page });
+  const selected = await selectObject(harness, 0, 'Literal Array');
+  selected.detail.resolve({
+    ...objectDetail(0),
+    ...objectWire(0, 'Literal Array'),
+    value: null,
+    literals: [
+      { literal: 0, tag: 'STRING', value: "'a'", range: { offset: '0x304', size: 5 } },
+      { literal: 2, tag: 'INTEGER', value: '7', range: { offset: '0x309', size: 5 } },
+    ],
+    literalsTruncated: false,
+  });
+  selected.references.resolve({ ...referencePage(0), key: objectWire(0, 'Literal Array').key });
+  await flushMicrotasks();
+
+  const rows = findAll(harness.elements.detail,
+    (candidate) => candidate.classList.contains('metadata-literal-row'));
+  assert.equal(rows.length, 2);
+  await rows[0].dispatch('click');
+  await rows[1].dispatch('click');
+  assert.deepEqual(harness.callbacks.hex, [
+    {
+      kind: 'Literal Array', offset: 0x300n, range: { offset: 0x304n, size: 5 },
+      entityIds: ['65'], entityIdsTruncated: false, source: 'metadata',
+    },
+    {
+      kind: 'Literal Array', offset: 0x300n, range: { offset: 0x309n, size: 5 },
+      entityIds: ['65'], entityIdsTruncated: false, source: 'metadata',
+    },
+  ]);
+  assert.equal(Object.isFrozen(harness.callbacks.hex[0].range), true);
+  assert.equal(Object.isFrozen(harness.callbacks.hex[0].entityIds), true);
+  assert.equal(Object.isFrozen(harness.callbacks.hex[0]), true);
+  assert.deepEqual(harness.callbacks.errors, []);
+});
+
 test('only one object expands and stale detail/reference responses cannot replace it', async () => {
   const harness = createHarness();
   harness.view.show();
@@ -913,6 +985,7 @@ test('multiple detail and reference associations expose unique EntityId labels a
   const method = {
     ...objectWire(0, 'Method'),
     entityIds: ['65', '68'],
+    ownerEntityIds: ['65'],
     preview: 'create',
   };
   harness.view.show();
@@ -947,8 +1020,10 @@ test('multiple detail and reference associations expose unique EntityId labels a
   const referenceDisassembly = findAll(harness.elements.references,
     (candidate) => candidate.dataset.navigation === 'disassembly');
   assert.deepEqual(detailStructure.map((candidate) => candidate.textContent), ['Structure #65', 'Structure #68']);
+  // Only the owning entity offers disassembly navigation; the non-owning
+  // reference site (68) stays reachable through the references page.
   assert.deepEqual(detailDisassembly.map((candidate) => candidate.textContent),
-    ['Disassembly #65', 'Disassembly #68']);
+    ['Disassembly #65']);
   assert.deepEqual(referenceStructure.map((candidate) => candidate.textContent),
     ['Structure #900', 'Structure #901']);
   assert.deepEqual(referenceDisassembly.map((candidate) => candidate.textContent),
@@ -957,12 +1032,12 @@ test('multiple detail and reference associations expose unique EntityId labels a
   assert.deepEqual(referenceDisassembly.map((candidate) => candidate.dataset.entityId), ['900', '901']);
 
   await detailStructure[1].dispatch('click');
-  await detailDisassembly[1].dispatch('click');
+  await detailDisassembly[0].dispatch('click');
   await referenceStructure[1].dispatch('click');
   await referenceDisassembly[1].dispatch('click');
   assert.deepEqual(harness.callbacks.structures, [{ entityId: '68' }, { entityId: '901' }]);
   assert.deepEqual(harness.callbacks.disassemblies, [
-    { entityId: '68', methodOffset: 0x300n, pc: null, sourceRange: null },
+    { entityId: '65', methodOffset: 0x300n, pc: null, sourceRange: null },
     { entityId: '901', methodOffset: 0x100n, pc: 0, sourceRange: { offset: 0x700n, size: 2 } },
   ]);
 });

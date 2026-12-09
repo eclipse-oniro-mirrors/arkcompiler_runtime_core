@@ -138,6 +138,14 @@ export class CfgView {
     this.#root.classList.remove('hidden');
   }
 
+  // The toolbar ellipsizes the summary when space is tight, so every text
+  // change also travels in data-tip — the delegated global tooltip always
+  // exposes the full line (backlog #97).
+  #setSummary(text) {
+    this.#summary.textContent = text;
+    this.#summary.dataset.tip = text;
+  }
+
   // Rebinds the view to another document. Entity ids are per-document, so the
   // pins, geometry overrides and expansion state remembered per entity must
   // not survive a document switch even though the ids look alike.
@@ -161,7 +169,7 @@ export class CfgView {
     this.#edges.clear();
     this.#layoutNodes.clear();
     this.#canvas.clear();
-    this.#summary.textContent = message;
+    this.#setSummary(message);
     this.#root.classList.remove('loading');
     this.#root.classList.add('unavailable');
     this.#updateControls();
@@ -207,7 +215,7 @@ export class CfgView {
     this.#layoutNodes.clear();
     this.#canvas.clear();
     this.#selectedBlock = null;
-    this.#summary.textContent = `Building ${name}…`;
+    this.#setSummary(`Building ${name}…`);
     this.#root.classList.remove('unavailable');
     this.#root.classList.add('loading');
     this.#updateControls();
@@ -242,9 +250,9 @@ export class CfgView {
     this.#selectedBlock = null;
     this.#revision = response.layout.revision;
     const irreducible = response.graph.stronglyConnectedComponents.filter((component) => component.irreducible).length;
-    this.#summary.textContent = `${response.function.name} · ${response.graph.blocks.length} BB · ` +
+    this.#setSummary(`${response.function.name} · ${response.graph.blocks.length} BB · ` +
       `${response.graph.edges.length} edges · ${response.graph.naturalLoops.length} loops` +
-      (irreducible ? ` · ${irreducible} irreducible` : '');
+      (irreducible ? ` · ${irreducible} irreducible` : ''));
     this.#root.classList.remove('loading');
     this.#root.classList.remove('unavailable');
     this.show();
