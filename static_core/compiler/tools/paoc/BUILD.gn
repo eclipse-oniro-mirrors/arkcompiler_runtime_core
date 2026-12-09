@@ -1,4 +1,4 @@
-# Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+# Copyright (c) 2021-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -106,10 +106,17 @@ if (current_toolchain == host_toolchain) {
     configs = _ark_aot_configs
 
     deps = _ark_aot_deps
-    deps += [
-      "$ark_root/compiler:libarktscompiler_host",
-      "$ark_root/runtime:libarkruntime_host",
-    ]
+    if (!ark_standalone_build && !ark_static_standalone_build) {
+      deps += [
+        "$ark_root/compiler:libarktscompiler_host",
+        "$ark_root/runtime:libarkruntime_host",
+      ]
+    } else {
+      deps += [
+        "$ark_root/compiler:libarktscompiler",
+        "$ark_root/runtime:libarkruntime",
+      ]
+    }
 
     external_deps = _ark_aot_external_deps
 

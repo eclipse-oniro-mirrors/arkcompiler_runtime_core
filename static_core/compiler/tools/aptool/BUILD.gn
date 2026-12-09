@@ -104,7 +104,10 @@ ohos_executable("ark_aptool") {
   configs = _ark_aptool_configs
 
   deps = _ark_aptool_deps
-  if (current_toolchain == host_toolchain) {
+  # Keep the compiler/runtime DSO variants consistent with libarkruntime to
+  # avoid loading both libarktscompiler variants into one process.
+  if (current_toolchain == host_toolchain && !ark_standalone_build &&
+      !ark_static_standalone_build) {
     deps += [
       "$ark_root/compiler:libarktscompiler_host",
       "$ark_root/runtime:libarkruntime_host",

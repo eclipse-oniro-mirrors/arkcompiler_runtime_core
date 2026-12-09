@@ -393,6 +393,16 @@ ohos_shared_library("libarktscompiler_host") {
   if (current_toolchain == host_toolchain) {
     sources = libarkcompiler_sources
     deps = _libarktscompiler_calculated_deps
+    if (enable_irtoc) {
+      # plugin_create_pipeline_inl is inherited from arktscompiler_header_deps.
+      # irtoc_interface_extensions_inl_h is consumed by the irtoc backend, not
+      # by the compiler source set. Non-standalone host builds do not define
+      # PANDA_WITH_IRTOC, so only builder and IR-inline outputs are needed.
+      deps += [
+        ":irtoc_builder_cpp",
+        ":irtoc_generate_ir_inline",
+      ]
+    }
     external_deps = _libarktscompiler_calculated_external_deps
   }
 

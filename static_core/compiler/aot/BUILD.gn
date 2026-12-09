@@ -57,7 +57,6 @@ ohos_shared_library("libarkaotmanager") {
     "$ark_root/compiler:libarkcompiler_intrinsics_gen_inl_intrinsic_codegen_test_inl",
     "$ark_root/compiler:libarkcompiler_intrinsics_gen_inl_intrinsics_enum_inl",
     "$ark_root/compiler:libarkcompiler_intrinsics_gen_inl_intrinsics_ir_build_inl",
-    "$ark_root/compiler:libarktscompiler",
     "$ark_root/libarkbase:libarktsbase",
     "$ark_root/libarkfile:libarktsfile",
     "$ark_root/runtime:arkruntime_gen_entrypoints_compiler_checksum_entrypoints_compiler_checksum_inl",
@@ -65,6 +64,16 @@ ohos_shared_library("libarkaotmanager") {
     "$ark_root/runtime:arkruntime_gen_entrypoints_entrypoints_gen_h",
     "$ark_root/runtime:plugins_entrypoints_gen_h",
   ]
+
+  # Keep the compiler DSO consistent with libarkruntime: in standalone builds the
+  # host runtime links libarktscompiler, so a host-only compiler DSO would put
+  # both DSOs into one process and preempt ark::compiler::g_options.
+  if (current_toolchain == host_toolchain && !ark_standalone_build &&
+      !ark_static_standalone_build) {
+    deps += [ "$ark_root/compiler:libarktscompiler_host" ]
+  } else {
+    deps += [ "$ark_root/compiler:libarktscompiler" ]
+  }
 
   external_deps = [ sdk_libc_secshared_dep ]
 
