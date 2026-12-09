@@ -310,7 +310,9 @@ public:
     uint32_t GetIndex(const BaseItem *item) const
     {
         auto *idx = FindIndex(item);
-        ASSERT(idx != nullptr);
+        if (UNLIKELY(idx == nullptr)) {
+            LOG(FATAL, PANDAFILE) << "IndexedItem::GetIndex: index not found for item";
+        }
         return idx->index;
     }
 
