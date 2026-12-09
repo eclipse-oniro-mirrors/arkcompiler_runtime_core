@@ -4,9 +4,9 @@
   "tools": {
     "homecheck": {
       "repo": "https://gitcode.com/openharmony-sig/homecheck",
-      "ref": "f7b7be24dff187d4d32197774825af6dc8c5d094",
+      "ref": "1de93b5d4b5cd33f63ea7c1daecd3ee087053a1a",
       "npmDependencyPins": {
-        "arkanalyzer": "1.0.87"
+        "arkanalyzer": "1.0.96"
       },
       "sourceDir": "sources/homecheck",
       "runtimeDir": "runtime/homecheck"
