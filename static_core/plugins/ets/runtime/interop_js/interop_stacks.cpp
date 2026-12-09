@@ -76,17 +76,51 @@ bool InteropCallStack::ForEachDynamicFrame(void *currFrameSP, void *toFrameSP,
     return ecmaInterface->ForEachDynamicFrame(currFrameSP, toFrameSP, cb, data);
 }
 
-bool InteropCallStack::ForEachStaticFrame(StackWalker *stack, void *toFrame, void (*cb)(const void *frame, void *data),
-                                          void *data) const
+InteropCallStack::StaticFrameRegion InteropCallStack::GetCurrentStaticFrameRegion()
 {
-    for (; stack->HasFrame(); stack->NextFrame()) {
+    StaticFrameRegion region;
+    auto *coro = EtsCoroutine::GetCurrent();
+    if (UNLIKELY(coro == nullptr)) {
+        return region;
+    }
+    region.framePool = coro->GetStackFrameAllocator();
+    region.nativeStackBegin = coro->GetNativeStackBegin();
+    region.nativeStackEnd = region.nativeStackBegin + coro->GetNativeStackSize();
+    return region;
+}
+
+bool InteropCallStack::IsValidStaticFrame(void *frame, const StaticFrameRegion &region)
+{
+    constexpr uintptr_t MIN_FRAME_ADDR = 64_KB;
+    const auto p = ToUintPtr(frame);
+    if ((p & (alignof(uintptr_t) - 1)) != 0 || p < MIN_FRAME_ADDR) {
+        return false;
+    }
+    if (region.framePool != nullptr && region.framePool->Contains(frame)) {
+        return true;
+    }
+    if (region.nativeStackBegin != 0) {
+        return (p >= region.nativeStackBegin) && (p < region.nativeStackEnd);
+    }
+    return true;
+}
+
+bool InteropCallStack::ForEachStaticFrame(const StaticFrameRegion &region, StackWalker *stack, void *toFrame,
+                                          void (*cb)(const void *frame, void *data), void *data) const
+{
+    while (stack->HasFrame()) {
         void *currFrame =
             stack->IsCFrame() ? static_cast<void *>(&stack->GetCFrame()) : static_cast<void *>(stack->GetIFrame());
+        void *fp = stack->GetFp();
+        if (!IsValidStaticFrame(fp, region)) {
+            return true;
+        }
         if (currFrame == toFrame) {
             break;
         }
         Method *method = stack->GetMethod();
         if (method == nullptr) {
+            stack->NextFrame();
             continue;
         }
         Frame *frame {};
@@ -96,6 +130,7 @@ bool InteropCallStack::ForEachStaticFrame(StackWalker *stack, void *toFrame, voi
 
         arkplatform::StaticFrameInfo staticFrame {method, frame != nullptr ? frame->GetBytecodeOffset() : 0, frame};
         cb(&staticFrame, data);
+        stack->NextFrame();
     }
     return true;
 }
@@ -110,6 +145,7 @@ bool InteropCallStack::ForEachInteropFrame(void (*callback)(const void *frame, b
     if (UNLIKELY(execCtx == nullptr)) {
         return false;
     }
+    const StaticFrameRegion region = GetCurrentStaticFrameRegion();
 
     // Trampoline helpers: invoke the outer (frame, isStaticFrame, data) callback
     // from the inner (frame, data) callback, injecting the known isStaticFrame value.
@@ -141,7 +177,7 @@ bool InteropCallStack::ForEachInteropFrame(void (*callback)(const void *frame, b
             return false;
         }
         dynamicFrameSP = records[fIdx].dynamicSP;
-        if (!ForEachStaticFrame(&staticStack, records[fIdx].staticEntryFrame, staticTrampoline, &td)) {
+        if (!ForEachStaticFrame(region, &staticStack, records[fIdx].staticEntryFrame, staticTrampoline, &td)) {
             return false;
         }
     }
@@ -151,7 +187,7 @@ bool InteropCallStack::ForEachInteropFrame(void (*callback)(const void *frame, b
             return false;
         }
     }
-    return ForEachStaticFrame(&staticStack, nullptr, staticTrampoline, &td);
+    return ForEachStaticFrame(region, &staticStack, nullptr, staticTrampoline, &td);
 }
 
 const void *InteropCallStack::GetEcmaVM() const
