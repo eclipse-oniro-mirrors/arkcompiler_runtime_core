@@ -31,6 +31,7 @@
 #include "libarkbase/mem/mem.h"
 #include "libarkbase/utils/expected.h"
 #include "libarkbase/os/mutex.h"
+#include "libarkbase/taskmanager/task_manager_common.h"
 #include "runtime/include/compiler_interface.h"
 #include "runtime/include/external_callback_poster.h"
 #include "runtime/include/gc_task.h"
@@ -454,6 +455,10 @@ public:
 
     void NotifyIdleState(bool isIdleStart, int64_t timestamp, int64_t sleepTime);
 
+    // Entry for the host idle observer: serializes with VM teardown, so an in-flight
+    // notification cannot touch a destroyed VM
+    void HandleIdleNotify(bool isIdleStart, int64_t timestamp, int64_t sleepTime);
+
     void NotifyBackgroundState(bool isInBackground);
 
 protected:
@@ -475,7 +480,15 @@ private:
 
     bool TryTriggerLongIdleGc(int64_t timestamp);
 
+    void RestartLongIdleWindow(int64_t timestamp);
+
     void UpdateIdleGcBaseline(size_t postGcFootprint);
+
+    void UpdateYoungGcBaseline(size_t postGcFootprint);
+
+    // Releases the pending startup wait-list tasks before the GC is stopped, so VM teardown
+    // does not block waiting for their expiry
+    void ReleaseStartupWaitListTasks();
 
     class IdleGcBaselineListener : public mem::GCListener {
     public:
@@ -573,6 +586,12 @@ private:
 
     std::atomic<bool> isPostFork_ {false};
     size_t originSize_ = 0;
+    // Serializes PostForkEnd (the young limit restore) with concurrent startup callbacks and
+    // keeps PostForkEnd idempotent
+    os::memory::Mutex postForkMutex_;
+    // Wait-list tasks of the startup GC restrain, saved for the teardown release
+    taskmanager::WaiterId coldStartFallbackWaiterId_ {taskmanager::INVALID_WAITER_ID};
+    taskmanager::WaiterId startupExpiryWaiterId_ {taskmanager::INVALID_WAITER_ID};
 
     std::array<int64_t, IDLE_GC_SAMPLE_COUNT> idleDurationsMs_ = {};
     std::array<int64_t, IDLE_GC_SAMPLE_COUNT> busyDurationsMs_ = {};
@@ -589,6 +608,14 @@ private:
     std::atomic<bool> isInBackground_ {false};
     std::atomic<bool> isStartupRestrainActive_ {false};
     std::atomic<size_t> lastIdleGcFootprint_ {0};
+    // Footprint after the latest collection that emptied the young generation; the short idle
+    // young GC only fires for allocation that happened after it
+    std::atomic<size_t> lastYoungGcFootprint_ {0};
+    // Serializes the host idle notification with the teardown stop
+    os::memory::Mutex idleNotifyMutex_;
+    // Set under idleNotifyMutex_ at the start of VM teardown: stops the host idle callback
+    // (under the mutex) and the startup expiry callback (atomically, without the mutex)
+    std::atomic<bool> isTeardownStarted_ {false};
     IdleGcBaselineListener idleGcBaselineListener_;
 
     NO_MOVE_SEMANTIC(PandaEtsVM);

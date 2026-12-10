@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <thread>
@@ -259,6 +260,29 @@ TEST_F(GCStartupRestrainTest, NotifyColdStartJustFinishWithoutForkIsNoOp)
     EXPECT_EQ(GetGCLimit(gc), startLimit);
 
     os::thread::NativeSleep(NO_OP_OBSERVATION_TIME_MS);
+    EXPECT_EQ(GetStartupGcCount(), 0U);
+}
+
+TEST_F(GCStartupRestrainTest, DestroyDoesNotWaitForStartupExpiryTasks)
+{
+    auto *runtime = Runtime::GetCurrent();
+    runtime->PreZygoteFork();
+    runtime->PostZygoteFork();
+    GetEtsVM()->NotifyColdStartJustFinish();
+
+    // The 8 s expiry task is still pending in the wait list: the VM teardown releases it
+    // while stopping the GC instead of blocking in WaitBackgroundTasks until its expiry.
+    // The fixture destructor also calls Runtime::Destroy, which is a no-op afterwards
+    constexpr int64_t DESTROY_TIME_LIMIT_MS = 5000;
+    auto start = std::chrono::steady_clock::now();
+    Runtime::Destroy();
+    auto elapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+
+    EXPECT_LT(elapsedMs, DESTROY_TIME_LIMIT_MS) << "Runtime::Destroy blocked for " << elapsedMs << " ms";
+
+    // The teardown must not start an extra startup collection through the released expiry
+    // task while the VM is being finalized
     EXPECT_EQ(GetStartupGcCount(), 0U);
 }
 

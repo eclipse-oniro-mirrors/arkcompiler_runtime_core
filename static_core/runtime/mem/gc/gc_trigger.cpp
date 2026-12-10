@@ -138,7 +138,8 @@ void GCTriggerHeap::FinishStartupRestrain()
 void GCTriggerHeap::ComputeNewTargetFootprint(const GCTask &task, size_t heapSizeBeforeGc, size_t heapSize)
 {
     GC *gc = Mutator::GetCurrent()->GetVM()->GetGC();
-    if (gc->IsGenerational() && task.reason == GCTaskCause::YOUNG_GC_CAUSE &&
+    if (gc->IsGenerational() &&
+        (task.reason == GCTaskCause::YOUNG_GC_CAUSE || task.reason == GCTaskCause::IDLE_YOUNG_CAUSE) &&
         task.collectionType != GCCollectionType::MIXED) {
         // we don't want to update heap-trigger on young-gc
         return;
