@@ -805,6 +805,7 @@ CallInst *SimplifyStringBuilder::CreateStringBuilderAppendString(Inst *instance,
     auto newAppend =
         graph->CreateInstCallStatic(runtime->GetMethodReturnType(methodPtr), instance->GetPc(), methodId, methodPtr);
     ASSERT(newAppend != nullptr);
+    newAppend->SetCallMethodIdInCalleeFile(methodId);
     newAppend->SetInputs(graph->GetAllocator(),
                          {{instance, instance->GetType()}, {arg, arg->GetType()}, {saveState, saveState->GetType()}});
     return newAppend;
@@ -1093,6 +1094,7 @@ void SimplifyStringBuilder::ReconnectToStringLengthChains(const ConcatenationLoo
 
             auto lengthCallInst = GetGraph()->CreateInstCallStatic(DataType::INT32, chain.lenArrayCall->GetPc(),
                                                                    methodId, GetGetterStringBuilderStringLength());
+            lengthCallInst->SetCallMethodIdInCalleeFile(methodId);
 
             auto saveState = match.loop.appendInstructions.front()->CastToCallStatic()->GetSaveState();
             auto saveStateClone = CopySaveState(GetGraph(), saveState);
@@ -1457,20 +1459,27 @@ void SimplifyStringBuilder::CollectSaveStateInputsForRemoval(Inst *inst)
     }
 }
 
-void SimplifyStringBuilder::CleanupSaveStateInstructionInputs(Loop *loop)
+void SimplifyStringBuilder::CollectSaveStatesFromLoopTree(Loop *loop)
 {
-    // StringBuilder toString-call is either hoisted to post exit block or erased from loop, accumulated value is erased
-    // from loop, so this instructions need to be removed from the inputs of save state instructions within current loop
-
-    inputDescriptors_.clear();
+    // StringBuilder toString-call is either hoisted to post exit block or erased from loop, accumulated value is
+    // erased from loop, so this instructions need to be removed from the inputs of save state instructions within
+    // current loop
     for (auto block : loop->GetBlocks()) {
         for (auto inst : block->Insts()) {
-            if (!inst->IsSaveState()) {
-                continue;
+            if (inst->IsSaveState()) {
+                CollectSaveStateInputsForRemoval(inst);
             }
-            CollectSaveStateInputsForRemoval(inst);
         }
     }
+    for (auto innerLoop : loop->GetInnerLoops()) {
+        CollectSaveStatesFromLoopTree(innerLoop);
+    }
+}
+
+void SimplifyStringBuilder::CleanupSaveStateInstructionInputs(Loop *loop)
+{
+    inputDescriptors_.clear();
+    CollectSaveStatesFromLoopTree(loop);
     RemoveFromInstructionInputs(inputDescriptors_);
 }
 

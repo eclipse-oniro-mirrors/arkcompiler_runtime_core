@@ -233,6 +233,7 @@ private:
     void Cleanup(const ConcatenationLoopMatch &match);
     bool NeedRemoveInputFromSaveStateInstruction(Inst *inputInst);
     void CollectSaveStateInputsForRemoval(Inst *inst);
+    void CollectSaveStatesFromLoopTree(Loop *loop);
     void CleanupSaveStateInstructionInputs(Loop *loop);
     Inst *FindHoistedToStringCallInput(Inst *phi);
     void CleanupPhiInstructionInputs(Inst *phi);

@@ -950,6 +950,9 @@ Inst *CallInst::Clone(const Graph *targetGraph) const
     callClone->SetCallMethod(GetCallMethod());
     callClone->SetIsNative(GetIsNative());
     callClone->SetCanNativeException(GetCanNativeException());
+    if (IsCallMethodIdInCalleeFile()) {
+        callClone->SetCallMethodIdInCalleeFile(GetCallMethodId());
+    }
     CloneTypes(targetGraph->GetAllocator(), callClone);
     return instClone;
 }

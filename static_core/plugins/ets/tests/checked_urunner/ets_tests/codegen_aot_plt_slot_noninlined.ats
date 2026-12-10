@@ -1,0 +1,59 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Check that AOT resolves the PLT slot of a compiler-synthesized cross-file
+// CallStatic (std.core.StringBuilder::<ctor>) that lives in a NON-inlined
+// method body using the callee's own panda file index.
+//
+// GetAOTBinaryFileSnapshotIndexForInst used to return INVALID_FILE_INDEX for
+// such calls: GetCallMethodId() is already an etsstdlib-coordinate id, but the
+// old code only derived a method for LoadClass/LoadAndInitClass or from
+// SaveState::GetCallerInst(). EmitCallStatic then wrote a bare slot (hi32 == 0)
+// and CallStaticPltResolver died in MethodDataAccessor with
+// "Invalid file offset" while resolving the etsstdlib id against the tiny
+// application abc file.
+//
+// The shape is pinned with the inlining blacklist: `buildS` keeps its own
+// graph (callerInst == nullptr) and the ctor is never manually inlined.
+// The runtime RUN step is the real assertion: a bare slot makes it abort,
+// a correctly packed slot makes it return normally.
+
+//! CHECKER      AOT. Cross-file StringBuilder::<ctor> in a non-inlined body keeps a resolvable PLT slot
+//! SKIP_IF      @architecture == "arm32"
+//! RUN_PAOC     options: "--compiler-inlining-blacklist='codegen_aot_plt_slot_noninlined.ETSGLOBAL::buildS," +
+//!                       "std.core.StringBuilder::<ctor>'" +
+//!                       " --compiler-regex=.*buildS.*"
+//!
+//! METHOD       "codegen_aot_plt_slot_noninlined.ETSGLOBAL::buildS"
+//! PASS_AFTER   "SimplifyStringBuilder"
+//! INST_COUNT   "StringBuilder::<ctor>", 1
+//! PASS_AFTER   "ReserveStringBuilderBuffer"
+//! INST_COUNT   "StringBuilder::<ctor>", 1
+//! PASS_AFTER   "Codegen"
+//! INST_COUNT   "StringBuilder::<ctor>", 1
+//! RUN          entry: "codegen_aot_plt_slot_noninlined.ETSGLOBAL::main"
+
+function buildS(n: int): String {
+    let s = "";
+    s += String.fromCharCode(65 + (n & 15));
+    for (let i = 0; i < n; i++) {
+        s += String.fromCharCode(66 + (i & 15));
+    }
+    return s;
+}
+
+function main(): void {
+    console.println(buildS(5).substring(0, 3));
+}

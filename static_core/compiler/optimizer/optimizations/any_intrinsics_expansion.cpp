@@ -77,6 +77,7 @@ Inst *AnyIntrinsicsExpansion::BoxValue(Inst *inst, Inst *val, Inst *saveState)
     ctorSaveState->AppendBridge(newObject);
 
     auto callCctor = GetGraph()->CreateInstCallStatic(runtime->GetMethodReturnType(cctor, cctorId), pc, cctorId, cctor);
+    callCctor->SetCallMethodIdInCalleeFile(cctorId);
     callCctor->ReserveInputs(3U);
     callCctor->AllocateInputTypes(GetGraph()->GetAllocator(), 3U);
     callCctor->AppendInput(newObject);
