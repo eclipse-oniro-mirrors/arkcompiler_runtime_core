@@ -1061,6 +1061,12 @@ export namespace util {
     }
 
     export class StringDecoder {
+        // Use static properties to manage Finalization Registry and avoid module level exports
+        private static destroyRegistry = new FinalizationRegistry<long>(
+            (nativePtr: long) => StringDecoder.nativeDestroy(nativePtr)
+        );
+        private static unregisterToken = new object();
+
         static { loadLibrary("ets_sdk_native"); }
 
         private encoding_: string = 'utf-8';
@@ -1090,6 +1096,7 @@ export namespace util {
                 this.encoding_ = tempString;
             }
             this.bindNativeStringDecoder(this.encoding_);
+            StringDecoder.destroyRegistry.register(this, this.nativeDecoder_, StringDecoder.unregisterToken);
         }
 
         write(chunk: string | Uint8Array): string
@@ -1123,6 +1130,8 @@ export namespace util {
         private native doWrite(chunk: Uint8Array): string;
 
         private native doEnd(chunk?: Uint8Array): string;
+
+        private static native nativeDestroy(ptr: long): void;
     }
 
     export class UtilHelper {
