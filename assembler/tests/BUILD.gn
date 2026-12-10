@@ -54,6 +54,19 @@ e2e_test_js_files = [
   "AS",
   "BS",
   "try_catch",
+  "cond_seed",
+  "cond_seed_loop",
+  "cond_seed_branches",
+  "cond_seed_module_var",
+  "cond_seed_nested",
+  "seed_loop_body",
+  "seed_loop_after",
+  "seed_loop_entry",
+  "seed_try_after",
+  "seed_catch_body",
+  "seed_catch_return",
+  "seed_try_entry",
+  "seed_dead_backedge",
 ]
 
 e2e_test_js_path =

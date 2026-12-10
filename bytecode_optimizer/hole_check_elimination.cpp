@@ -16,6 +16,7 @@
 #include "hole_check_elimination.h"
 
 #include "hole_check_target.h"
+#include "ins_level_cfg.h"
 #include "compiler/optimizer/analysis/loop_analyzer.h"
 #include "compiler/optimizer/ir/basicblock.h"
 #include "compiler/optimizer/ir/graph.h"
@@ -23,6 +24,8 @@
 #include "compiler/optimizer/ir/runtime_interface.h"
 #include "utils/logger.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
 #include <unordered_set>
@@ -39,9 +42,33 @@ namespace {
 
 constexpr int STORED_VALUE_INPUT_INDEX = 0;
 
-// The seed fixpoint needs at most one iteration per function-nesting level.
-// ES function nesting rarely exceeds 3; 8 gives a generous safety margin.
-constexpr int MAX_SEED_ITERATIONS = 8;
+/*
+ * The seed fixpoint iterates once per function-nesting level; each round
+ * rescans only the functions whose inherited seed changed, so extra rounds
+ * are cheap. Real bundles can nest deeper than the module average
+ * (typescript.js needs 7); the cap is a safety bound only — truncating
+ * keeps the seeds a sound under-approximation.
+ */
+constexpr int MAX_SEED_ITERATIONS = 32;
+
+/*
+ * True when the function contains an instruction that can seed a nested
+ * function (definefunc / definemethod / defineclasswithbuffer). Functions
+ * without one can neither consume nor produce seeds: on a real bundle most
+ * functions contain none, so this cheap linear scan skips their CFG build
+ * and dataflow solve entirely.
+ */
+bool HasSeedableIns(const pandasm::Function &func)
+{
+    for (const auto &insp : func.ins) {
+        auto op = insp->GetOpcode();
+        if (op == pandasm::Opcode::DEFINEFUNC || op == pandasm::Opcode::DEFINEMETHOD ||
+            op == pandasm::Opcode::DEFINECLASSWITHBUFFER) {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool IsHoleCheckThrow(const Inst *inst)
 {
@@ -293,10 +320,142 @@ ArenaVector<Inst *> CollectRedundantThrows(
     return toRemove;
 }
 
-// Seed methods defined in a class literalarray (defineclasswithbuffer).
-void SeedClassMethodsFromLiteralArray(const pandasm::Program *prog, const std::string &litId,
-                                      const std::unordered_set<uint32_t> &nonHole,
-                                      std::unordered_map<std::string, std::unordered_set<uint32_t>> *seeds)
+/*
+ * The seed dataflow state: a bitset over the scan's varId universe (the
+ * inherited seed ∪ the function's storeVarTable varIds — over a thousand ids
+ * for the nested closures of a large bundle). The state is copied and joined
+ * per block per solver pass, which with node-based sets meant an allocation
+ * per element per pass; the bitset turns those into a few machine words. The
+ * encoding is a vector of uint64_t words with no trailing zero word; a bit
+ * index at or beyond the vector is a fact that does not hold, so a shorter
+ * state is simply one that knows fewer facts and joins conservatively.
+ */
+class SeedBits {
+public:
+    SeedBits() = default;
+
+    static SeedBits AllOnes(size_t wordCount)
+    {
+        SeedBits bits;
+        bits.words_.assign(wordCount, ~uint64_t {0U});
+        return bits;
+    }
+
+    void Set(size_t index)
+    {
+        const size_t word = index >> 6U;
+        if (word >= words_.size()) {
+            words_.resize(word + 1U, 0U);
+        }
+        words_[word] |= uint64_t {1U} << (index & 63U);
+    }
+
+    bool Test(size_t index) const
+    {
+        const size_t word = index >> 6U;
+        return word < words_.size() && ((words_[word] >> (index & 63U)) & 1U) != 0U;
+    }
+
+    bool operator==(const SeedBits &other) const
+    {
+        return words_ == other.words_;
+    }
+
+    bool operator!=(const SeedBits &other) const
+    {
+        return !(*this == other);
+    }
+
+private:
+    friend void JoinSeedBits(SeedBits *state, const SeedBits &other);
+
+    std::vector<uint64_t> words_;
+};
+
+const SeedBits EMPTY_SEED {};
+
+/*
+ * Must-join of the bitset states: intersect `other` into `state` in place.
+ * Words beyond either vector's end are facts that do not hold, so the join
+ * intersects over the shorter length and drops the rest, then drops trailing
+ * zero words to keep the encoding normalized.
+ */
+void JoinSeedBits(SeedBits *state, const SeedBits &other)
+{
+    if (state->words_.size() > other.words_.size()) {
+        state->words_.resize(other.words_.size());
+    }
+    for (size_t i = 0U; i < state->words_.size(); ++i) {
+        state->words_[i] &= other.words_[i];
+    }
+    while (!state->words_.empty() && state->words_.back() == 0U) {
+        state->words_.pop_back();
+    }
+}
+
+/*
+ * Rule S transfer at ins level: a declaration/reassignment store recorded by
+ * the frontend in storeVarTable gens the varId into the non-hole set. The
+ * opcode check runs before the table lookup: without it the lookup executed
+ * for EVERY instruction of every seeding function on every solver pass, which
+ * dominated the pre-pass runtime on large bundles.
+ */
+struct StoreTransfer {
+    const std::unordered_map<const pandasm::Ins *, HoleCheckTarget> *storeTable {nullptr};
+    const std::unordered_map<uint32_t, size_t> *varIndex {nullptr};
+
+    static bool IsVarStore(const pandasm::Ins &ins)
+    {
+        auto op = ins.GetOpcode();
+        return op == pandasm::Opcode::STLEXVAR || op == pandasm::Opcode::WIDE_STLEXVAR ||
+               op == pandasm::Opcode::DEPRECATED_STLEXVAR || op == pandasm::Opcode::STMODULEVAR ||
+               op == pandasm::Opcode::WIDE_STMODULEVAR;
+    }
+
+    void operator()(const pandasm::Ins &ins, SeedBits &state) const
+    {
+        if (storeTable == nullptr || !IsVarStore(ins)) {
+            return;
+        }
+        auto tit = storeTable->find(&ins);
+        if (tit != storeTable->end() && tit->second.IsValid()) {
+            auto iit = varIndex->find(tit->second.GetVarId());
+            if (iit != varIndex->end()) {
+                state.Set(iit->second);
+            }
+        }
+    }
+};
+
+/*
+ * Insert a seed for a function NAME. The same name can be defined at several
+ * program points (the same name referenced by two definefunc sites, or a
+ * method of a class literalarray referenced by several
+ * defineclasswithbuffer sites): the closure created at ANY of those points
+ * runs with this seed, so only a fact available at EVERY point may be
+ * claimed — the sound seed is the INTERSECTION of the per-point must-sets.
+ * (Assignment semantics would let the last site win, which is unsound for
+ * the closures created at the earlier sites.)
+ *
+ * A definition point that is itself not provably executed (dead code, or a
+ * catch handler reachable only through an exception) contributes to the
+ * intersection only what its own bottom-started state proves — typically
+ * the empty set. That can shrink the name's seed and lose an optimization,
+ * but never claims a fact the live sites did not prove, so it stays sound.
+ */
+void InsertSeed(std::unordered_map<std::string, SeedBits> *seeds, const std::string &name, const SeedBits &nonHole)
+{
+    auto [it, inserted] = seeds->try_emplace(name, nonHole);
+    if (!inserted) {
+        JoinSeedBits(&it->second, nonHole);
+    }
+}
+
+/*
+ * Seed methods defined in a class literalarray (defineclasswithbuffer).
+ */
+void SeedClassMethodsFromLiteralArray(const pandasm::Program *prog, const std::string &litId, const SeedBits &nonHole,
+                                      std::unordered_map<std::string, SeedBits> *seeds)
 {
     auto litIt = prog->literalarray_table.find(litId);
     if (litIt == prog->literalarray_table.end()) {
@@ -310,46 +469,160 @@ void SeedClassMethodsFromLiteralArray(const pandasm::Program *prog, const std::s
         }
         const auto *methodName = std::get_if<std::string>(&lit.value_);
         if (methodName != nullptr) {
-            (*seeds)[*methodName] = nonHole;
+            InsertSeed(seeds, *methodName, nonHole);
         }
     }
 }
 
 /*
- * Scan one function's instructions: accumulate non-hole varIds from
- * stlexvar/stmodulevar, and snapshot the current set at each
- * definefunc/defineclasswithbuffer for the defined function.
+ * Snapshot `nonHole` as the entry seed of the function(s) defined by a
+ * definefunc / definemethod / defineclasswithbuffer ins. Returns whether
+ * `ins` was such a function definition. Opcode comparison is numeric:
+ * this runs for every instruction of every function on each fixpoint
+ * round, and OpcodeToString() would allocate a string per call.
  */
-void ScanFunction(const pandasm::Program *prog, const std::string &funcName, const pandasm::Function &func,
-                  std::unordered_map<std::string, std::unordered_set<uint32_t>> *seeds)
+bool SeedDefinedFunction(const pandasm::Program *prog, const pandasm::Ins *ins, const SeedBits &nonHole,
+                         std::unordered_map<std::string, SeedBits> *seeds)
 {
-    std::unordered_set<uint32_t> nonHole;
-    auto seedIt = seeds->find(funcName);
-    if (seedIt != seeds->end()) {
-        nonHole = seedIt->second;
+    auto op = ins->GetOpcode();
+    if (op == pandasm::Opcode::DEFINEFUNC || op == pandasm::Opcode::DEFINEMETHOD) {
+        const auto &ids = ins->Ids();
+        if (!ids.empty()) {
+            InsertSeed(seeds, ids[0U], nonHole);
+        }
+        return true;
     }
-    const auto &storeTable = func.storeVarTable;
-    for (const auto &insp : func.ins) {
-        const auto *ins = insp.get();
-        auto mn = ins->OpcodeToString();
-        if (mn == "definefunc" || mn == "definemethod") {
-            const auto &ids = ins->Ids();
-            if (!ids.empty()) {
-                (*seeds)[ids[0U]] = nonHole;
+    if (op == pandasm::Opcode::DEFINECLASSWITHBUFFER) {
+        const auto &ids = ins->Ids();
+        if (!ids.empty()) {
+            InsertSeed(seeds, ids[0U], nonHole);
+        }
+        if (ids.size() > 1U) {
+            SeedClassMethodsFromLiteralArray(prog, ids[1U], nonHole, seeds);
+        }
+        return true;
+    }
+    return false;
+}
+
+/*
+ * Pre-solve initialization of the seed dataflow to TOP.
+ *
+ * A must-analysis has to iterate from TOP DOWN to the greatest fixpoint.
+ * The solver's default-constructed bottom start converges to the LEAST
+ * fixpoint instead, where a loop header's IN — the intersection of the
+ * forward edge's OUT with the back edge's OUT, which starts empty —
+ * permanently loses every fact not re-gen'd inside the loop. Both an
+ * unconditional store BEFORE the loop and the inherited entrySeed are lost
+ * that way for a definefunc inside (or after) the loop: sound, but a
+ * precision regression (the old linear scan still eliminated those).
+ *
+ * TOP is the universe entrySeed ∪ every storeVarTable varId (the transfer
+ * gens only from those). Only blocks the builder marked reachable are
+ * raised (see InsCfgBlock::reachable): an unreachable block must stay
+ * bottom so a dead definefunc cannot pollute the seed of a name that is
+ * also defined on a live path (a dead cycle of blocks would otherwise keep
+ * its TOP initialization forever — its blocks have predecessors, so no IN
+ * policy forces them down).
+ */
+template <typename State>
+void InitTopStates(std::vector<pandasm::InsDataflowBlock<State>> &blocks, const State &top)
+{
+    for (auto &bb : blocks) {
+        if (bb.reachable && bb.begin != bb.end) {
+            bb.in = top;
+            bb.out = top;
+            bb.outValid = true;
+        }
+    }
+}
+
+/*
+ * The varId universe shared by the whole pre-pass: every fact it can claim
+ * originates from a storeVarTable entry, so the union of those varIds over
+ * the program is a complete domain. All states — block IN/OUTs, snapshots,
+ * contributions, accumulated seeds — are bitsets over it (see SeedBits), and
+ * only the final outSeeds is materialized back into sets.
+ */
+struct VarUniverse {
+    std::vector<uint32_t> ids;                     // sorted, unique
+    std::unordered_map<uint32_t, size_t> indexOf;  // varId -> bit index
+    size_t Words() const
+    {
+        return (ids.size() + 63U) >> 6U;
+    }
+};
+
+/*
+ * The seed channel's entry into the shared solver: same call shape as Level
+ * 2's, with the seed-channel IN policy (the template argument; the default
+ * is the cross-module level's bottom/join-everything policy).
+ */
+template <typename State, typename TransferFn, typename JoinFn>
+void SolveSeedDataflow(std::vector<pandasm::InsDataflowBlock<State>> &blocks, const pandasm::Function &func,
+                       const State &entryState, TransferFn transfer, JoinFn joinInPlace)
+{
+    // The template argument selects the seed-channel IN policy.
+    pandasm::SolveInsMustDataflow<State, TransferFn, JoinFn, true>(blocks, func, entryState, transfer, joinInPlace);
+}
+
+/*
+ * Scan one function: solve the CFG must-availability of non-hole varIds
+ * (entry state = the function's inherited seed, transfer = Rule S stores from
+ * storeVarTable) with the shared ins-level dataflow — initialized to TOP so
+ * loop-carried facts survive the loop headers (see InitTopStates) — then
+ * snapshot the available set at each definefunc/defineclasswithbuffer's
+ * PROGRAM POINT as the defined function's entry seed. The snapshots land in
+ * `outSnapshots` (intersected per defined name), NOT in the global seed map:
+ * the caller decides how the per-function contributions combine.
+ *
+ * Soundness: the closure of a definefunc exists only after the enclosing
+ * function executed up to that definefunc, and the must-analysis guarantees
+ * every witnessing store executed on every path there; per ECMA a binding
+ * never becomes hole again once initialized. A store that merely PRECEDES the
+ * definefunc in linear instruction order (e.g. guarded by a branch that is
+ * not taken, or by a loop that runs zero times) proves nothing — this is
+ * exactly what the previous linear scan got wrong. The TOP start does not
+ * weaken that: a fact survives only the intersection at a join/loop header,
+ * so a store guarded by a branch (or by a zero-iteration loop) still fails
+ * to reach a definefunc on another path.
+ *
+ * The solve passes catchInFromTryEntry: catch handlers start from the IN of
+ * their try region's entry block instead of bottom, so a store (or the
+ * inherited seed) before the try still seeds a closure defined in or after
+ * the handler.
+ */
+void ScanFunction(const pandasm::Program *prog, const pandasm::Function &func, const SeedBits &entrySeed,
+                  const VarUniverse &universe, std::unordered_map<std::string, SeedBits> *outSnapshots)
+{
+    StoreTransfer transfer {&func.storeVarTable, &universe.indexOf};
+
+    pandasm::InsCfgBuilder builder(func);
+    if (builder.Conservative()) {
+        /*
+         * Control flow could not be resolved: only the inherited seed may
+         * propagate (it holds at function entry, hence at every later
+         * program point); locally-derived stores cannot be proven executed.
+         */
+        for (const auto &insp : func.ins) {
+            SeedDefinedFunction(prog, insp.get(), entrySeed, outSnapshots);
+        }
+        return;
+    }
+    auto blocks = pandasm::MakeInsDataflowBlocks<SeedBits>(builder.Blocks());
+    InitTopStates(blocks, SeedBits::AllOnes(universe.Words()));
+    SolveSeedDataflow(blocks, func, entrySeed, transfer, JoinSeedBits);
+    for (const auto &bb : blocks) {
+        if (bb.begin == bb.end) {
+            continue;
+        }
+        SeedBits cur = bb.in;
+        for (size_t i = bb.begin; i < bb.end; ++i) {
+            const auto *ins = func.ins[i].get();
+            if (SeedDefinedFunction(prog, ins, cur, outSnapshots)) {
+                continue;
             }
-        } else if (mn == "defineclasswithbuffer") {
-            const auto &ids = ins->Ids();
-            if (!ids.empty()) {
-                (*seeds)[ids[0U]] = nonHole;
-            }
-            if (ids.size() > 1U) {
-                SeedClassMethodsFromLiteralArray(prog, ids[1U], nonHole, seeds);
-            }
-        } else {
-            auto tit = storeTable.find(ins);
-            if (tit != storeTable.end() && tit->second.IsValid()) {
-                nonHole.insert(tit->second.GetVarId());
-            }
+            transfer(*ins, cur);
         }
     }
 }
@@ -407,6 +680,138 @@ void HoleCheckElimination::InvalidateAnalyses()
 
 // --- Opt 2 seed cache ---
 
+/*
+ * The functions whose scan can produce or update seeds: those containing a
+ * definefunc / definemethod / defineclasswithbuffer instruction (see
+ * HasSeedableIns).
+ */
+std::vector<std::pair<const std::string *, const pandasm::Function *>> CollectSeeders(const pandasm::Program &prog)
+{
+    std::vector<std::pair<const std::string *, const pandasm::Function *>> seeders;
+    for (auto &[name, func] : prog.function_table) {
+        if (HasSeedableIns(func)) {
+            seeders.emplace_back(&name, &func);
+        }
+    }
+    return seeders;
+}
+
+/* The program-wide varId universe (see VarUniverse). */
+VarUniverse BuildVarUniverse(const pandasm::Program &prog)
+{
+    VarUniverse universe;
+    for (const auto &[name, func] : prog.function_table) {
+        for (const auto &store : func.storeVarTable) {
+            if (store.second.IsValid()) {
+                universe.ids.push_back(store.second.GetVarId());
+            }
+        }
+    }
+    std::sort(universe.ids.begin(), universe.ids.end());
+    universe.ids.erase(std::unique(universe.ids.begin(), universe.ids.end()), universe.ids.end());
+    universe.indexOf.reserve(universe.ids.size());
+    for (size_t i = 0U; i < universe.ids.size(); ++i) {
+        universe.indexOf.emplace(universe.ids[i], i);
+    }
+    return universe;
+}
+
+/*
+ * One fixpoint round: rescan every pending function with its current
+ * inherited seed and replace its snapshots in the contribution table.
+ * Returns the names whose contributions were touched.
+ */
+std::unordered_set<std::string> ScanPendingFunctions(
+    const pandasm::Program *prog, const std::vector<std::pair<const std::string *, const pandasm::Function *>> &pending,
+    const std::unordered_map<std::string, SeedBits> &seeds, const VarUniverse &universe,
+    std::unordered_map<std::string, std::unordered_map<std::string, SeedBits>> *contributions)
+{
+    std::unordered_set<std::string> touched;
+    for (const auto &[name, func] : pending) {
+        auto seedIt = seeds.find(*name);
+        const SeedBits &entrySeed = seedIt != seeds.end() ? seedIt->second : EMPTY_SEED;
+        std::unordered_map<std::string, SeedBits> snapshots;
+        ScanFunction(prog, *func, entrySeed, universe, &snapshots);
+        for (auto &[defined, snapshot] : snapshots) {
+            (*contributions)[defined][*name] = std::move(snapshot);
+            touched.insert(defined);
+        }
+    }
+    return touched;
+}
+
+/*
+ * Recompute the seed of every touched name as the intersection of its
+ * contributions. Returns the next round's pending set: the functions whose
+ * own name's seed changed (their snapshots depend on it).
+ */
+/* Stores the recomputed seed; returns whether it changed. */
+bool UpdateSeed(const std::string &defined, SeedBits merged, std::unordered_map<std::string, SeedBits> *seeds)
+{
+    auto it = seeds->find(defined);
+    if ((it == seeds->end()) || (it->second != merged)) {
+        if (it == seeds->end()) {
+            seeds->emplace(defined, std::move(merged));
+        } else {
+            it->second = std::move(merged);
+        }
+        return true;
+    }
+    return false;
+}
+
+/* Adds every seeding function named `defined` to the next round's pending set. */
+void AppendPending(const std::string &defined,
+                   const std::vector<std::pair<const std::string *, const pandasm::Function *>> &seeders,
+                   std::vector<std::pair<const std::string *, const pandasm::Function *>> *pending)
+{
+    for (const auto &seeder : seeders) {
+        if (*seeder.first == defined) {
+            pending->push_back(seeder);
+        }
+    }
+}
+
+std::vector<std::pair<const std::string *, const pandasm::Function *>> RecomputeSeeds(
+    const std::unordered_set<std::string> &touched,
+    const std::unordered_map<std::string, std::unordered_map<std::string, SeedBits>> &contributions,
+    const std::vector<std::pair<const std::string *, const pandasm::Function *>> &seeders,
+    std::unordered_map<std::string, SeedBits> *seeds)
+{
+    std::vector<std::pair<const std::string *, const pandasm::Function *>> pending;
+    for (const auto &defined : touched) {
+        SeedBits merged;
+        bool first = true;
+        for (const auto &entry : contributions.at(defined)) {
+            if (first) {
+                merged = entry.second;
+                first = false;
+            } else {
+                JoinSeedBits(&merged, entry.second);
+            }
+        }
+        if (UpdateSeed(defined, std::move(merged), seeds)) {
+            AppendPending(defined, seeders, &pending);
+        }
+    }
+    return pending;
+}
+
+/* Materialize the accumulated bitset seeds back into the output map. */
+void PublishSeeds(const std::unordered_map<std::string, SeedBits> &seeds, const VarUniverse &universe,
+                  std::unordered_map<std::string, std::unordered_set<uint32_t>> *outSeeds)
+{
+    for (const auto &[name, bits] : seeds) {
+        std::unordered_set<uint32_t> ids;
+        for (size_t i = 0U; i < universe.ids.size(); ++i) {
+            if (bits.Test(i)) {
+                ids.insert(universe.ids[i]);
+            }
+        }
+        outSeeds->emplace(name, std::move(ids));
+    }
+}
+
 void ComputeEntryNonHoleSeeds(pandasm::Program *prog, BytecodeOptIrInterface *iface,
                               std::unordered_map<std::string, std::unordered_set<uint32_t>> *outSeeds)
 {
@@ -414,31 +819,42 @@ void ComputeEntryNonHoleSeeds(pandasm::Program *prog, BytecodeOptIrInterface *if
         return;
     }
     /*
-     * Multi-pass fixpoint: scan ALL functions (not just func_main_0) to handle
-     * nested functions. Each function starts with its own entry seed (inherited
-     * from the enclosing function at its definefunc/defineclasswithbuffer), then
-     * accumulates non-hole varIds from its own stlexvar/stmodulevar. At each
-     * definefunc/defineclasswithbuffer, snapshot for the defined function.
-     * Iterate until no new seeds are discovered. The result is written into
-     * the caller-owned `outSeeds` (a per-program stack local in
-     * OptimizePandaFile). No global/static cache: multiple files are optimized
-     * concurrently on different threads, so any shared cache would race.
+     * Fixpoint over the definition graph: a function's snapshots depend only
+     * on its own instructions and its inherited seed (the seed accumulated
+     * for its own name), and each snapshot grows monotonically with the
+     * inherited seed, so a function needs rescanning only when its inherited
+     * seed changed since its last scan — skipping it leaves its
+     * contribution exactly what a full round would recompute. The first
+     * round scans every function that can seed (contains a define* ins; the
+     * rest are skipped entirely), later rounds only the functions whose
+     * inherited seed changed, which on deep bundles keeps the per-round cost
+     * proportional to the actual seed propagation instead of a full rescan.
+     *
+     * Contributions are kept per (defined name, defining function) and the
+     * seed of a name is the intersection over its contributions — the same
+     * per-name intersection a full-round recomputation computes, so the
+     * fixpoint is identical; only the work to reach it differs. The result
+     * is written into the caller-owned `outSeeds` (a per-program stack local
+     * in OptimizePandaFile). No global/static cache: multiple files are
+     * optimized concurrently on different threads, so any shared cache would
+     * race.
      */
-    auto &seeds = *outSeeds;
-    seeds.clear();
-
-    bool changed = true;
-    int maxIterations = MAX_SEED_ITERATIONS;
-    while (changed && maxIterations-- > 0) {
-        changed = false;
-        auto snapshot = seeds;
-        for (auto &[name, func] : prog->function_table) {
-            ScanFunction(prog, name, func, &seeds);
-        }
-        if (seeds != snapshot) {
-            changed = true;
-        }
+    const auto seeders = CollectSeeders(*prog);
+    if (seeders.empty()) {
+        outSeeds->clear();
+        return;
     }
+    const VarUniverse universe = BuildVarUniverse(*prog);
+
+    std::unordered_map<std::string, std::unordered_map<std::string, SeedBits>> contributions;
+    std::unordered_map<std::string, SeedBits> seeds;
+    auto pending = seeders;
+    int maxIterations = MAX_SEED_ITERATIONS;
+    while (!pending.empty() && maxIterations-- > 0) {
+        const auto touched = ScanPendingFunctions(prog, pending, seeds, universe, &contributions);
+        pending = RecomputeSeeds(touched, contributions, seeders, &seeds);
+    }
+    PublishSeeds(seeds, universe, outSeeds);
 }
 
 }  // namespace panda::bytecodeopt
