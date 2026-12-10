@@ -18,9 +18,127 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
-from support import load_module, write_minimal_input_bundle
+from support import load_module, write_json, write_minimal_input_bundle
+
+
+def nested_third_party_paths() -> tuple[str, str, str, str]:
+    project = PureWindowsPath(r"D:\99\FrameAndPropertyAnimation")
+    entry = project / "entry"
+    map_package = (
+        project / "oh_modules" / ".ohpm" / "@bdmap+map@2.0.5" /
+        "oh_modules" / "@bdmap" / "map"
+    )
+    base_package = map_package / "oh_modules" / "@bdmap" / "base"
+    entry_source = entry / "src" / "main" / "ets" / "pages" / "Index.ats"
+    return str(entry), str(map_package), str(base_package), str(entry_source)
+
+
+def nested_third_party_module_graph(entry: str, map_package: str, base_package: str) -> dict:
+    project = str(PureWindowsPath(entry).parent)
+    return {
+        "categories": [
+            {"id": 0, "name": "ENTRY"},
+            {"id": 2, "name": "HAR"},
+            {"id": 4, "name": "THIRD_PARTY_PACKAGE"},
+        ],
+        "nodes": [
+            {"id": 0, "name": project, "kind": 2},
+            {"id": 1, "name": entry, "kind": 2},
+            {"id": 2, "name": map_package, "kind": 4, "tag": "2.0.5"},
+            {"id": 3, "name": base_package, "kind": 4, "tag": "2.0.5"},
+        ],
+        "edges": [
+            {"source": 0, "target": 1},
+            {"source": 1, "target": 2},
+            {"source": 2, "target": 3},
+        ],
+    }
+
+
+def nested_perf_item(
+    component: str,
+    file_path: str,
+    tid: int,
+    file_events: int,
+    symbol: str,
+    symbol_events: int,
+) -> dict:
+    return {
+        "stepIdx": 0,
+        "pid": 100,
+        "tid": tid,
+        "processName": "main",
+        "componentName": component,
+        "file": file_path,
+        "fileEvents": file_events,
+        "symbol": symbol,
+        "symbolEvents": symbol_events,
+    }
+
+
+def nested_third_party_hapray_report(entry_source: str) -> dict:
+    items = [
+        nested_perf_item("entry.har", entry_source, 10, 100, "render", 50),
+        nested_perf_item("map", "map/src/main/ets/Map.ts", 11, 40, "load", 12),
+        nested_perf_item("base", "base/src/main/ets/Base.ts", 12, 25, "init", 8),
+    ]
+    return {"perf": {"steps": [{"data": items}], "har": []}}
+
+
+def nested_third_party_fixture() -> dict:
+    entry, map_package, base_package, entry_source = nested_third_party_paths()
+    file_graph = {
+        "categories": [{"id": 0, "name": "FILE"}],
+        "nodes": [{"id": "src_index", "name": entry_source, "kind": 0}],
+        "edges": [],
+    }
+    return {
+        "fileDepGraph": file_graph,
+        "moduleDepGraph": nested_third_party_module_graph(entry, map_package, base_package),
+        "hapray_report": nested_third_party_hapray_report(entry_source),
+        "component_timings": [
+            {"name": "entry.har", "count": 100},
+            {"name": "map", "count": 40},
+            {"name": "base", "count": 25},
+        ],
+    }
+
+
+def assert_nested_third_party_output(
+    test_case: unittest.TestCase,
+    payload: dict,
+    expected_categories: list,
+) -> None:
+    har_nodes = payload["harGraph"]["nodes"]
+    har_names = {node["name"] for node in har_nodes}
+    names_by_id = {node["id"]: node["name"] for node in har_nodes}
+    har_edges = {
+        (names_by_id[edge["source"]], names_by_id[edge["target"]])
+        for edge in payload["harGraph"]["edges"]
+    }
+    har_by_name = {node["name"]: node for node in har_nodes}
+    test_case.assertTrue({"entry", "map", "base"}.issubset(har_names))
+    test_case.assertNotIn("map", payload["filters"]["pathLeakageNames"])
+    test_case.assertIn(("entry", "map"), har_edges)
+    test_case.assertIn(("map", "base"), har_edges)
+    test_case.assertEqual(payload["harGraph"]["categories"], expected_categories)
+    test_case.assertEqual(har_by_name["map"]["displayName"], "@bdmap/map")
+    test_case.assertEqual(har_by_name["base"]["displayName"], "@bdmap/base")
+    test_case.assertEqual(har_by_name["entry"]["timing_official_cycles"], 100)
+    test_case.assertEqual(har_by_name["map"]["timing_official_cycles"], 40)
+    test_case.assertEqual(har_by_name["base"]["timing_official_cycles"], 25)
+    test_case.assertEqual(har_by_name["map"]["timing_unified_cycles"], 40)
+    test_case.assertEqual(har_by_name["map"]["timing_unified_source"], "official")
+    map_file = payload["fileGraphs"]["map"]["nodes"][0]
+    test_case.assertEqual(map_file["timing_total_cycles"], 40)
+    test_case.assertEqual(map_file["timing_self_cycles"], 12)
+    test_case.assertEqual(map_file["timing_unified_cycles"], 40)
+    base_file = payload["fileGraphs"]["base"]["nodes"][0]
+    test_case.assertEqual(base_file["timing_total_cycles"], 25)
+    test_case.assertEqual(base_file["timing_self_cycles"], 8)
+    test_case.assertEqual(base_file["timing_unified_cycles"], 25)
 
 
 class IntegrateDepTest(unittest.TestCase):
@@ -312,6 +430,25 @@ class IntegrateDepTest(unittest.TestCase):
             self.assertIn(("src_index", "@kit.ArkUI", 1), cross_har_targets)
             self.assertIn(("src_index", "@ohos/hypium", 1), cross_har_targets)
             self.assertIn(("src_index", "@ohos:router", 1), cross_har_targets)
+
+    def test_integrate_artifact_bundle_preserves_nested_third_party_dependencies(self) -> None:
+        integrate_dep = load_module("integrate_dep", "src/arkts_migration_visualizer/build/integrate_dep.py")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            bundle_dir = Path(temp_dir)
+            fixture = nested_third_party_fixture()
+            for file_name, data in fixture.items():
+                write_json(bundle_dir / f"{file_name}.json", data)
+
+            integrate_dep.integrate_artifact_bundle(
+                integrate_dep.IntegrationRequest(input_dir=bundle_dir)
+            )
+
+            payload = json.loads((bundle_dir / "hierarchical_integrated_data.json").read_text(encoding="utf-8"))
+            assert_nested_third_party_output(
+                self,
+                payload,
+                fixture["moduleDepGraph"]["categories"],
+            )
 
     def test_integrate_artifact_bundle_deduplicates_backsource_internal_edges(self) -> None:
         integrate_dep = load_module("integrate_dep", "src/arkts_migration_visualizer/build/integrate_dep.py")

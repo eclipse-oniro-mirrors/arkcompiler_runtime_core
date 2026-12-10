@@ -26,7 +26,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, DefaultDict, Dict, Iterable, List, Optional, Sequence, Set, Tuple, TypedDict, cast
+from typing import Any, Callable, DefaultDict, Dict, Iterable, List, Optional, Sequence, Set, Tuple, TypedDict, cast
 
 
 DEBUG_DIR: Optional[str] = None
@@ -150,6 +150,20 @@ def normalize_har_name(raw_name: str) -> str:
         if lower_candidate.endswith(suffix):
             return candidate[: -len(suffix)]
     return candidate
+
+
+def is_external_package_module(node: GraphNode, category_map: Dict[int, str]) -> bool:
+    """External packages need nested-dependency protection and scoped display names."""
+    kind = node.get("kind")
+    category_name = category_map.get(kind, "") if isinstance(kind, int) else str(kind or "").upper()
+    return category_name in {"THIRD_PARTY_PACKAGE", "TAGGED_PACKAGE"}
+
+
+def scoped_package_name(raw_path: str) -> str:
+    parts = split_path_parts(raw_path)
+    if len(parts) >= 2 and parts[-2].startswith("@"):
+        return f"{parts[-2]}/{parts[-1]}"
+    return ""
 
 
 def extract_external_declaration_dependency_name(raw_name: str) -> str:
@@ -318,8 +332,12 @@ def infer_internal_har_name(
     return root_har_name
 
 
-def build_leaf_module_names(module_raw_paths: Sequence[str]) -> Tuple[List[str], Set[str]]:
+def build_leaf_module_names(
+    module_raw_paths: Sequence[str],
+    non_container_paths: Sequence[str] = (),
+) -> Tuple[List[str], Set[str]]:
     module_parts = [(raw_path, split_path_parts(raw_path)) for raw_path in module_raw_paths if raw_path]
+    non_container_path_set = {normalize_path_key(path) for path in non_container_paths if path}
     leaf_names: List[str] = []
     container_names: Set[str] = set()
     seen_leaf_names: Set[str] = set()
@@ -340,7 +358,7 @@ def build_leaf_module_names(module_raw_paths: Sequence[str]) -> Tuple[List[str],
         canonical = normalize_har_name(raw_path)
         if not canonical:
             continue
-        if is_container:
+        if is_container and normalize_path_key(raw_path) not in non_container_path_set:
             container_names.add(canonical)
             continue
         if canonical not in seen_leaf_names:
@@ -886,6 +904,20 @@ def apply_timing_metrics(node: Dict[str, Any], metric_maps: Dict[str, Dict[str, 
         node["timing_duplication_factor"] = round(raw_cycles / baseline, 4)
 
 
+def collect_module_dependency_paths(module_graph: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    module_raw_paths: List[str] = []
+    non_container_module_paths: List[str] = []
+    module_category_map = load_category_map(module_graph)
+    for node in iter_nodes(module_graph):
+        if not isinstance(node, dict) or "name" not in node:
+            continue
+        raw_path = str(node["name"])
+        module_raw_paths.append(raw_path)
+        if is_external_package_module(node, module_category_map):
+            non_container_module_paths.append(raw_path)
+    return module_raw_paths, non_container_module_paths
+
+
 def infer_file_to_har_map(
     file_graph: Dict[str, Any],
     module_graph: Dict[str, Any],
@@ -908,13 +940,13 @@ def infer_file_to_har_map(
     inferred_hars: List[str] = []
     seen_hars: Set[str] = set()
 
-    module_raw_paths: List[str] = []
-    for node in iter_nodes(module_graph):
-        if not isinstance(node, dict) or "name" not in node:
-            continue
-        module_raw_paths.append(str(node["name"]))
+    module_raw_paths, non_container_module_paths = collect_module_dependency_paths(module_graph)
 
-    module_names, module_container_names = build_leaf_module_names(module_raw_paths)
+    # Nested oh_modules dependencies do not turn a real package into a path container.
+    module_names, module_container_names = build_leaf_module_names(
+        module_raw_paths,
+        non_container_module_paths,
+    )
     seen_hars.update(module_names)
 
     for node in iter_nodes(file_graph):
@@ -951,6 +983,29 @@ def infer_file_to_har_map(
     )
 
 
+def add_module_har_nodes(
+    module_dep_graph: Dict[str, Any],
+    module_category_map: Dict[int, str],
+    har_nodes_by_name: Dict[str, Dict[str, Any]],
+    is_path_leakage_name: Callable[[str], bool],
+    ensure_har_node: Callable[..., None],
+) -> None:
+    for node in iter_nodes(module_dep_graph):
+        if not isinstance(node, dict) or "name" not in node:
+            continue
+        canonical = normalize_har_name(str(node["name"]))
+        if is_path_leakage_name(canonical):
+            continue
+        ensure_har_node(canonical, base_node=node)
+        package_name = (
+            scoped_package_name(str(node["name"]))
+            if is_external_package_module(node, module_category_map)
+            else ""
+        )
+        if package_name and canonical in har_nodes_by_name:
+            har_nodes_by_name[canonical]["displayName"] = package_name
+
+
 def build_output(
     file_dep_graph: Dict[str, Any],
     module_dep_graph: Dict[str, Any],
@@ -964,6 +1019,7 @@ def build_output(
     path_leakage_names: Set[str],
 ) -> Dict[str, Any]:
     file_category_map = load_category_map(file_dep_graph)
+    module_category_map = load_category_map(module_dep_graph)
     graph_nodes_by_id: Dict[GraphNodeId, GraphNode] = {}
     file_nodes_by_id: Dict[GraphNodeId, GraphNode] = {}
     file_id_to_har: Dict[GraphNodeId, str] = {}
@@ -1046,13 +1102,9 @@ def build_output(
                 edge["count"] = int(edge.get("count", 1) or 1) + count
                 return
 
-    for node in iter_nodes(module_dep_graph):
-        if not isinstance(node, dict) or "name" not in node:
-            continue
-        canonical = normalize_har_name(str(node["name"]))
-        if is_path_leakage_name(canonical):
-            continue
-        ensure_har_node(canonical, base_node=node)
+    add_module_har_nodes(
+        module_dep_graph, module_category_map, har_nodes_by_name, is_path_leakage_name, ensure_har_node
+    )
 
     for name in static_component_names:
         if is_path_leakage_name(name):
@@ -1281,6 +1333,7 @@ def build_output(
         "harGraph": {
             "nodes": sorted(har_nodes_by_name.values(), key=lambda item: (-(item.get("timing_cycles", 0) or 0), item["name"])),
             "edges": har_edges,
+            "categories": module_dep_graph.get("categories", []),
         },
         "fileGraphs": dict(file_graphs),
         "crossHarDependencies": cross_har_dependencies,

@@ -147,18 +147,18 @@
   }
   const last = p=>p.split(/[\\/]/).pop();
   const isExternalHarNode = d => !!(d && (d.isExternal || d.kind === 'EXTERNAL'));
-  const label= (d,isHar)=>isExternalHarNode(d)?d.name:(isHar?d.name:last(d.name));
+  const label=(d,isHar)=>(isHar || isExternalHarNode(d)) ? (d.displayName || d.name) : last(d.name);
   const info = d3.select('#info-panel');
   const wrapEl = document.getElementById('wrap');
   const topToolbarEl = document.querySelector('.top-toolbar');
   const infoPanelEl = document.getElementById('info-panel');
 
-  const svg=d3.select('#main-svg');
-  const g=svg.append('g');
-  const linkG=g.append('g').attr('class','links');
-  const arrowG=g.append('g').attr('class','arrows');
-  const labelG=g.append('g').attr('class','labels');
-  const nodeG=g.append('g').attr('class','nodes');
+  const svg = d3.select('#main-svg');
+  const g = svg.append('g');
+  const linkG = g.append('g').attr('class', 'links');
+  const arrowG = g.append('g').attr('class', 'arrows');
+  const labelG = g.append('g').attr('class', 'labels');
+  const nodeG = g.append('g').attr('class', 'nodes');
 
   let W;
   let H;
@@ -171,15 +171,32 @@
   svg.call(zoom);
 
   let data;
-  try{
+  try {
     data = await d3.json('hierarchical_integrated_data.json');
-  }catch(e){
+  } catch (e) {
     d3.select('#loading').html('<p class=\'text-red-400 text-lg\'>Failed to load hierarchical_integrated_data.json</p>');
     throw e;
   }
   const harGraph = data.harGraph;
   const fileGraphs = data.fileGraphs;
   const crossHarDependencies = data.crossHarDependencies || [];
+  const harKindDisplayNames = {
+    ENTRY: 'Entry',
+    FEATURE: 'Feature',
+    HAR: 'HAR',
+    HSP: 'HSP',
+    THIRD_PARTY_PACKAGE: 'Third-party Package',
+    TAGGED_PACKAGE: 'Tagged Package',
+    UNKNOWN: 'Unknown'
+  };
+  const harKindLabels = new Map(
+    (Array.isArray(harGraph.categories) ? harGraph.categories : [])
+      .filter(category => category && category.id != null && category.name)
+      .map(category => {
+        const rawName = String(category.name);
+        return [category.id, harKindDisplayNames[rawName] || rawName];
+      })
+  );
   d3.select('#loading').style('display','none');
 
   // Indexes and global view state.
@@ -188,7 +205,7 @@
   );
   const harNodeById = new Map(harGraph.nodes.map(n=>[n.id,n]));
   const fileNodeById = new Map(allFiles.map(n=>[n.id,n]));
-  const harByFileId  = new Map(allFiles.map(n=>[n.id,n.__har]));
+  const harByFileId = new Map(allFiles.map(n=>[n.id,n.__har]));
   const metricInfo = data.metricInfo || {};
   const fallbackMetrics = {
     unified: {
@@ -512,18 +529,18 @@
     if (isHar) {
       // HAR view: slightly denser layout.
       linkForce = d3.forceLink(edges).id(d=>d.id).distance(120).strength(0.95);
-      charge    = d3.forceManyBody().strength(-240).distanceMin(20).distanceMax(340);
-      collide   = d3.forceCollide().radius(26);
-      radial    = d3.forceRadial(0, W/2, H/2).strength(0.012);
+      charge = d3.forceManyBody().strength(-240).distanceMin(20).distanceMax(340);
+      collide = d3.forceCollide().radius(26);
+      radial = d3.forceRadial(0, W/2, H/2).strength(0.012);
     } else {
       // File view: looser layout with disconnected-component partitioning.
       linkForce = d3.forceLink(edges).id(d=>d.id).distance(190).strength(0.95);
-      charge    = d3.forceManyBody().strength(-420).distanceMin(20).distanceMax(1100);
-      collide   = d3.forceCollide().radius(24);
-      radial    = d3.forceRadial(0, W/2, H/2).strength(0.004);
+      charge = d3.forceManyBody().strength(-420).distanceMin(20).distanceMax(1100);
+      collide = d3.forceCollide().radius(24);
+      radial = d3.forceRadial(0, W/2, H/2).strength(0.004);
 
       const compIndexOf = computeComponents(nodes, edges);
-      const centers     = gridCenters(d3.max([...compIndexOf.values()])+1, W, H);
+      const centers = gridCenters(d3.max([...compIndexOf.values()])+1, W, H);
       compX = d3.forceX(d => centers[compIndexOf.get(d.id)].x).strength(0.22);
       compY = d3.forceY(d => centers[compIndexOf.get(d.id)].y).strength(0.22);
     }
@@ -545,7 +562,9 @@
       .data(edges)
       .join('line')
       .attr('class', d=>{
-        if (d.count!=null) {return 'file2har';}
+        if (d.count != null) {
+          return 'file2har';
+        }
         return isHar ? 'har' : 'internal';
       });
 
@@ -603,7 +622,7 @@
     // Hover handling (subtree constrained by depth).
     ng.on('mouseover',(e,d)=>{
       showInfo(d, infoIsHarNode(isHar, d));
-      const set=descendDepth(d,edges,highlightDepth);
+      const set = descendDepth(d, edges, highlightDepth);
       ng.style('opacity',0.08);
       lines.style('opacity',0.08);
       arrows.style('opacity',0.08);
@@ -654,24 +673,28 @@
   }
 
   // Directed BFS with a maximum depth n (root is depth 0).
-  function descendDepth(start,edges,maxDepth){
+  function descendDepth(start, edges, maxDepth) {
     const idStart = start.id;
-    const nSet=new Set([idStart]);
-    const lSet=new Set();
+    const nSet = new Set([idStart]);
+    const lSet = new Set();
 
     // Adjacency list (directed: source -> targets).
     const adj = new Map();
     edges.forEach(l=>{
       const s=idOf(l.source);
       const t=idOf(l.target);
-      if(!adj.has(s)) {adj.set(s,[]);}
+      if (!adj.has(s)) {
+        adj.set(s, []);
+      }
       adj.get(s).push({edge:l, to:t});
     });
 
     const q=[{id:idStart, depth:0}];
-    while(q.length){
+    while (q.length) {
       const {id,depth}=q.shift();
-      if(depth>=maxDepth) {continue;}
+      if (depth >= maxDepth) {
+        continue;
+      }
       const list=adj.get(id);
       if(!list) {continue;}
       for(const {edge,to} of list){
@@ -719,20 +742,22 @@
   }
 
   // Generate grid centers and distribute components across the canvas.
-  function gridCenters(k, width, height){
-    if(k<=0) {return [];}
+  function gridCenters(k, width, height) {
+    if (k <= 0) {
+      return [];
+    }
     const cols = Math.ceil(Math.sqrt(k));
     const rows = Math.ceil(k / cols);
-    const pad  = 60; // Outer padding.
-    const cellW = Math.max(1,(width  - pad*2) / cols);
-    const cellH = Math.max(1,(height - pad*2) / rows);
+    const pad = 60; // Outer padding.
+    const cellW = Math.max(1, (width - pad * 2) / cols);
+    const cellH = Math.max(1, (height - pad * 2) / rows);
     const centers = [];
-    for(let i=0;i<k;i++){
+    for (let i = 0; i < k; i++) {
       const r = Math.floor(i / cols);
       const c = i % cols;
       centers.push({
-        x: pad + cellW*(c + 0.5),
-        y: pad + cellH*(r + 0.5)
+        x: pad + cellW * (c + 0.5),
+        y: pad + cellH * (r + 0.5)
       });
     }
     return centers;
@@ -790,17 +815,24 @@
       .call(zoom.transform, d3.zoomIdentity.translate(tx,ty).scale(scale));
   }
 
+  function nodeTypeLabel(d,isHarLike){
+    if(!isHarLike) {return 'File';}
+    if(d && harKindLabels.has(d.kind)) {return harKindLabels.get(d.kind);}
+    return isExternalHarNode(d) ? 'External HAR' : 'HAR';
+  }
+
   function showInfo(d,isHar){
     showInfoPanel();
     const lines = [];
     const isHarLike = isHar || isExternalHarNode(d);
     const currentCycles = metricValue(d);
     lines.push(`<h3>Details</h3>`);
-    lines.push(`<p><strong>Name:</strong> ${isHar? d.name : last(d.name)}</p>`);
+    const displayName = (isHar || isExternalHarNode(d)) ? (d.displayName || d.name) : last(d.name);
+    lines.push(`<p><strong>Name:</strong> ${displayName}</p>`);
     if(!isHar && !isExternalHarNode(d)){
       lines.push(`<p><strong>Path:</strong> ${d.name}</p>`);
     }
-    lines.push(`<p><strong>Type:</strong> ${isExternalHarNode(d)?'External HAR':(isHarLike?'HAR':'File')}</p>`);
+    lines.push(`<p><strong>Type:</strong> ${nodeTypeLabel(d, isHarLike)}</p>`);
     lines.push(`<p title='${escAttr(metricLegendTip(metricMode))}'><strong>Timing:</strong> ${fmtCycles(currentCycles)} cycles</p>`);
     info.html(lines.join(''));
   }
@@ -820,7 +852,7 @@
       const harSorted = [...harGraph.nodes].sort((a,b)=>metricValue(b)-metricValue(a)).slice(0,50);
       html += `<h4>Top HARs (Top 50, ${metricLabel(metricMode)})</h4><ol>`;
       harSorted.forEach(n=>{
-        html += `<li><a href='#' data-type='har' data-id='${n.id}'>${n.name}</a> <span class='muted'>— ${fmt(metricValue(n))} cycles</span></li>`;
+        html += `<li><a href='#' data-type='har' data-id='${n.id}'>${n.displayName || n.name}</a> <span class='muted'>— ${fmt(metricValue(n))} cycles</span></li>`;
       });
       html += `</ol>`;
 
