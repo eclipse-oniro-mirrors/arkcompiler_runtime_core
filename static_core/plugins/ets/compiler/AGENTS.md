@@ -21,7 +21,7 @@ Key areas:
 |---|---|
 | ETS IR build / intrinsic / native call / JS interop / ETS codegen extension | `docs/knowledge/ets-compiler-plugin.md` |
 | JIT / OSR / AOT / LLVM AOT workflow impact | `../../../compiler/docs/knowledge/compiler-workflows.md` |
-| irtoc / fastpath / CallFastPath | `../../../irtoc/AGENTS.md`, `../../../irtoc/docs/knowledge/irtoc-fastpath.md` |
+| irtoc / fastpath / CallFastPath / overlapping copy | `../../../irtoc/AGENTS.md`, `../../../irtoc/docs/knowledge/irtoc-fastpath.md`, `../../../irtoc/docs/knowledge/irtoc-generated-code.md` |
 | runtime entrypoint / ETS runtime boundary | `../runtime/AGENTS.md`, `../../../compiler/docs/knowledge/compiled-runtime-boundary.md` |
 | tests / checked / jitinterface / interop validation | `../../../tests/AGENTS.md` |
 

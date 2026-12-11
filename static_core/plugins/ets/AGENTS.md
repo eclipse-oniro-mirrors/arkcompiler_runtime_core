@@ -63,6 +63,7 @@ Do not stop at this file for compiler tasks:
 
 - `compiler/AGENTS.md` - ETS IR builder, intrinsics, JS interop, codegen extensions, compiler-facing tests
 - `runtime/AGENTS.md` - ETS runtime entrypoints, `ets_compiler_intrinsics.yaml`, ANI/runtime integration
+- `../../irtoc/AGENTS.md` - irtoc work for ETS fastpath bodies under `irtoc_scripts/` (e.g. `arrays.irt`); see also `../../irtoc/docs/knowledge/irtoc-generated-code.md` for generated-helper semantics, including memmove semantics for overlapping copies
 - `../../compiler/AGENTS.md` - core compiler pipeline, dumps, logs, codegen, call conventions, checked tests
 - `../../tests/AGENTS.md` - checked tests, URunner, benchmark/perf harnesses
 - `tests/interop_js/README.MD` - focused JS interop build/test workflow and per-subsuite targets

@@ -20,6 +20,7 @@ Key areas:
 | Scenario / Keywords | Read first |
 |---|---|
 | `.irt` / generated interpreter / generated helper / validation / DSL | `docs/knowledge/irtoc-generated-code.md` |
+| overlapping copy / memmove / copy direction / same-array copy | `docs/knowledge/irtoc-generated-code.md` |
 | fastpath / nativeplus / FastPathPlus / CallFastPath / boundary entry | `docs/knowledge/irtoc-fastpath.md` |
 | FastPathPlus / NativePlus / interpreter intrinsic ABI | `docs/knowledge/irtoc-fastpath.md`, `../docs/irtoc-intrinsics-for-interpreter.md` |
 | compiler intrinsic / CallFastPath / runtime entrypoint | `../compiler/docs/knowledge/jit-workflow.md`, `../compiler/docs/knowledge/compiled-runtime-boundary.md` |
@@ -43,6 +44,7 @@ In the plan, state the matched scenario, documents read, and generated-code or A
 - Do not hand-edit generated outputs; change the `.irt` or generator source and regenerate.
 - Do not loosen validation only to make code generation pass unless ABI, code size, and target-architecture impact are also explained.
 - Fastpath/nativeplus changes must consider runtime entrypoints, compiler codegen, and GC/exception/stack visibility.
+- Generated copy helpers must keep memmove semantics for overlapping same-array ranges: iterate backward when the destination starts after the source, and never let u32 offsets underflow (see `docs/knowledge/irtoc-generated-code.md`).
 - Do not bypass stack walking, exception, GC, class-init, deopt, OSR, or fastpath ABI checks.
 
 Ask before loosening validation, changing ABI-visible generated code, weakening matching/rejection/fallback diagnostics, moving broad runtime/language behavior into irtoc, adding new `FastPath`/`FastPathPlus`/`NativePlus` entrypoints, or replacing existing managed/C++ logic with irtoc.

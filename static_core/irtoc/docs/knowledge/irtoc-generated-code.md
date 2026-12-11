@@ -82,6 +82,7 @@ Use `static_core/tests/AGENTS.md` for interpreter/runner-based validation beyond
 - Do not change generated interpreter behavior without comparing against the runtime/interpreter owner.
 - Do not assume generated-code success proves fastpath/nativeplus ABI correctness.
 - Do not bypass stack walking, exception, GC, class-init, deopt, OSR, or generated fastpath checks.
+- Do not copy overlapping same-array ranges with a forward-only loop; when the destination starts after the source, keep memmove semantics — iterate backward, guard u32 offsets against underflow, and mirror the forward loop's barrier semantics.
 
 ## Common Misroutes
 
@@ -89,6 +90,7 @@ Use `static_core/tests/AGENTS.md` for interpreter/runner-based validation beyond
 - If validation fails, check helper complexity plus spill and code-size pressure.
 - If a failure is target-only, check backend lowering and target constraints.
 - If an OSR/JIT trigger differs, check interpreter trigger semantics and runtime transition ownership.
+- If a generated copy fastpath corrupts same-array data while the native implementation does not, check copy direction: an overlapping range with the destination ahead of the source needs backward iteration.
 
 ## Modification Checklist
 
@@ -99,6 +101,7 @@ Before editing, confirm:
 - Validation changes include explicit evidence.
 - Pointer lifetime, non-null invariants, and `SaveState`/roots/stack-map visibility are proven for object/reference values crossing runtime boundaries.
 - Runtime behavior changes are verified with runtime/interpreter execution.
+- Same-region copies in generated helpers preserve memmove semantics: backward iteration when the destination starts after the source, no u32 offset underflow, and barrier handling aligned with the forward loop.
 
 ## Verification
 
