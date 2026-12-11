@@ -264,15 +264,23 @@ TEST_F(IdleGcTest, NoTriggerWhenPostponed)
     AllocGarbage();
 
     vm->GetGC()->PostponeGCStart();
-    for (int i = 0; i < ITERS_TO_FILL_SAMPLE_WINDOW; i++) {
+    // The fourth iteration opens the sample window, so the short idle GC is fully eligible
+    // at 9 s while the postpone is active: only the postpone guard keeps it silent
+    for (int i = 0; i < ITERS_TO_SHORT_TRIGGER; i++) {
         SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, GOOD_SLEEP_MS);
     }
     EXPECT_EQ(GetShortIdleGcCount(), 0U);
     EXPECT_EQ(GetLongIdleGcCount(), 0U);
 
-    // The first iteration after the postpone ends fires the short idle GC, and the following ones
-    // are throttled by the minimal interval; the long idle window has not accumulated yet
+    // The first iteration after the postpone ends fires the short idle GC
     vm->GetGC()->PostponeGCEnd();
+    SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, GOOD_SLEEP_MS);
+    EXPECT_EQ(GetShortIdleGcCount(), 1U);
+
+    // The short GC rebased lastYoungGcFootprint_ to the post-GC footprint: grow the heap
+    // again so the heap-growth gate is open and the following iterations are throttled by
+    // the minimal interval only
+    AllocGarbage();
     for (int i = 0; i < ITERS_SHORT_THROTTLED; i++) {
         SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, GOOD_SLEEP_MS);
     }
@@ -297,12 +305,77 @@ TEST_F(IdleGcTest, ShortIdleGcIsYoung)
     EXPECT_EQ(GetShortIdleGcCount(), 1U);
     EXPECT_EQ(GetLongIdleGcCount(), 0U);
 
-    // The next iterations are throttled by the short idle GC interval
+    // The short GC rebased lastYoungGcFootprint_ to the post-GC footprint: grow the heap
+    // again so the heap-growth gate is open and the next iterations are throttled by the
+    // minimal interval only
+    AllocGarbage();
     for (int i = 0; i < ITERS_SHORT_THROTTLED; i++) {
         SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, GOOD_SLEEP_MS);
     }
     EXPECT_EQ(GetShortIdleGcCount(), 1U);
     EXPECT_EQ(GetLongIdleGcCount(), 0U);
+}
+
+TEST_F(IdleGcTest, NoShortRetriggerAfterCooldownWithoutHeapGrowth)
+{
+    auto *vm = GetEtsVm();
+    ScopedManagedCodeThread managedScope(ManagedThread::GetCurrent());
+
+    // One-second idle steps: the 8 s short cooldown expires at 13 s while the 15 s long
+    // window (opened at 1 s) is still ineligible, so the young GC baseline is checked
+    // without a long GC refreshing it in between
+    constexpr int64_t STEP_MS = 1000;
+    constexpr int ITERS_TO_OPEN_WINDOW = 4;  // The 4th sample opens the window: the GC fires at 5 s
+    constexpr int ITERS_TO_CROSS_COOLDOWN = 8;
+    int64_t nowMs = START_TIME_MS;
+    SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, STEP_MS, STEP_MS);
+    AllocGarbage();
+
+    // The first collection is the young one: the short idle GC fires at 5 s
+    for (int i = 0; i < ITERS_TO_OPEN_WINDOW; i++) {
+        SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, STEP_MS, STEP_MS);
+    }
+    EXPECT_EQ(GetShortIdleGcCount(), 1U);
+    EXPECT_EQ(GetLongIdleGcCount(), 0U);
+
+    // Cross the minimal interval without new allocation: the young-baseline gate keeps the
+    // short idle GC silent even past the cooldown, and the long idle window is not mature
+    // yet, so only the young baseline is responsible for the silence
+    for (int i = 0; i < ITERS_TO_CROSS_COOLDOWN; i++) {
+        SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, STEP_MS, STEP_MS);
+    }
+    EXPECT_EQ(GetShortIdleGcCount(), 1U);
+    EXPECT_EQ(GetLongIdleGcCount(), 0U);
+}
+
+TEST_F(IdleGcTest, NoLongTriggerWhenPostponedInBackground)
+{
+    auto *vm = GetEtsVm();
+    ScopedManagedCodeThread managedScope(ManagedThread::GetCurrent());
+
+    int64_t nowMs = START_TIME_MS;
+    // A zero predicted sleep keeps the short tier out of the picture: the long one is
+    // under test here
+    SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, NO_SLEEP_MS);
+    AllocGarbage();
+    vm->NotifyBackgroundState(true);
+
+    vm->GetGC()->PostponeGCStart();
+    // In the background the long window is 4 s: three iterations mature it while the
+    // postpone is active, so the long idle GC is fully eligible and only the postpone
+    // guard keeps it silent
+    for (int i = 0; i < ITERS_LONG_IDLE_BACKGROUND; i++) {
+        SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, NO_SLEEP_MS);
+    }
+    EXPECT_EQ(GetLongIdleGcCount(), 0U);
+    EXPECT_EQ(GetShortIdleGcCount(), 0U);
+
+    // The first iteration after the release fires the long idle GC: the window has already
+    // matured and the long idle path is checked before the short one
+    vm->GetGC()->PostponeGCEnd();
+    SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, GOOD_SLEEP_MS);
+    EXPECT_EQ(GetLongIdleGcCount(), 1U);
+    EXPECT_EQ(GetShortIdleGcCount(), 0U);
 }
 
 TEST_F(IdleGcTest, LongIdleGcIsTenured)
@@ -355,6 +428,32 @@ TEST_F(IdleGcTest, LongIdleWindowInterruptedByBusyBurst)
         SimulateIdleIteration(vm, &nowMs, BURST_BUSY_MS, GOOD_SLEEP_MS, NO_SLEEP_MS);
     }
     EXPECT_EQ(GetLongIdleGcCount(), 0U);
+}
+
+TEST_F(IdleGcTest, LongIdleWindowResetsWhenMaturedWindowIsTooBusy)
+{
+    auto *vm = GetEtsVm();
+    ScopedManagedCodeThread managedScope(ManagedThread::GetCurrent());
+
+    int64_t nowMs = START_TIME_MS;
+    SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, GOOD_SLEEP_MS);
+    AllocGarbage();
+
+    // A scrolling-like phase: the busy share of each matured window is above the foreground
+    // limit (50 ms out of ~2050 ms > 1.5%), but no single burst exceeds the 50 ms restart
+    // threshold, so the window only resets on the ratio rejection
+    constexpr int ITERS_BUSY_PHASE = 20;
+    for (int i = 0; i < ITERS_BUSY_PHASE; i++) {
+        SimulateIdleIteration(vm, &nowMs, BUSY_MS, GOOD_SLEEP_MS, GOOD_SLEEP_MS);
+    }
+    // Without the rejection reset the accumulated busy history (1 s) needs ~66 s of pure
+    // idleness to dilute below the ratio limit, so the pure-idle phase below would not be
+    // enough to trigger the GC
+    for (int i = 0; i < ITERS_LONG_IDLE_FOREGROUND; i++) {
+        SimulateIdleIteration(vm, &nowMs, NO_BUSY_MS, GOOD_SLEEP_MS, GOOD_SLEEP_MS);
+    }
+    EXPECT_EQ(GetLongIdleGcCount(), 1U);
+    EXPECT_EQ(GetShortIdleGcCount(), 0U);
 }
 
 TEST_F(IdleGcTest, BackgroundShortensLongIdleWindow)

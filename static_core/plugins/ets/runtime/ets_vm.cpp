@@ -88,7 +88,7 @@ static void IdleNotifyCallback(bool isIdleStart, int64_t timestamp, int64_t slee
     if (UNLIKELY(pandaVm == nullptr)) {
         return;
     }
-    static_cast<PandaEtsVM *>(pandaVm)->NotifyIdleState(isIdleStart, timestamp, sleepTime);
+    static_cast<PandaEtsVM *>(pandaVm)->HandleIdleNotify(isIdleStart, timestamp, sleepTime);
 }
 #endif  // PANDA_TARGET_OHOS
 
@@ -558,6 +558,12 @@ void PandaEtsVM::StopListeners()
 }
 void PandaEtsVM::UninitializeThreads()
 {
+    {
+        os::memory::LockHolder hold(idleNotifyMutex_);
+        // Atomic with relaxed order reason: also read without the mutex by the startup
+        // expiry callback; the mutex itself provides the ordering for the idle notification
+        isTeardownStarted_.store(true, std::memory_order_relaxed);
+    }
     // Wait until all threads finish the work
     jobManager_->WaitForDeregistration();
     jobManager_->Finalize();
@@ -639,14 +645,14 @@ void PandaEtsVM::PostForkStart()
         isStartupRestrainActive_.store(true, std::memory_order_relaxed);
         isPostFork_ = true;
         // Fallback: ease the startup GC restrain if no cold-start-finished event arrives in time
-        [[maybe_unused]] auto waiterId = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
+        coldStartFallbackWaiterId_ = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
             [this]() { NotifyColdStartJustFinish(); }, DISABLE_GC_DURATION_MS);
-        LOG_IF(waiterId == taskmanager::INVALID_WAITER_ID, FATAL, GC)
+        LOG_IF(coldStartFallbackWaiterId_ == taskmanager::INVALID_WAITER_ID, FATAL, GC)
             << "Failed to create task to turn on GC after start-up";
         // The whole startup restrain expires: restore the ordinary floor and collect the startup garbage
-        [[maybe_unused]] auto expiryId = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
+        startupExpiryWaiterId_ = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
             [this]() { NotifyStartupFinished(); }, STARTUP_RESTRAIN_DURATION_MS);
-        LOG_IF(expiryId == taskmanager::INVALID_WAITER_ID, FATAL, GC)
+        LOG_IF(startupExpiryWaiterId_ == taskmanager::INVALID_WAITER_ID, FATAL, GC)
             << "Failed to create task to expire the startup GC restrain";
         LOG(DEBUG, GC) << "Add startup GC restrain task";
     }
@@ -654,8 +660,30 @@ void PandaEtsVM::PostForkStart()
 
 void PandaEtsVM::PostForkEnd()
 {
+    os::memory::LockHolder hold(postForkMutex_);
+    // Atomic with seq_cst order reason: isPostFork_ is also read without postForkMutex_ by the
+    // unlocked IsPostFork() callers (app-state callback, idle triggers), so both accesses stay
+    // atomic despite the lock
+    if (!isPostFork_) {
+        return;
+    }
     mm_->GetGC()->AdjustStartupLimit(originSize_);
     isPostFork_ = false;
+}
+
+void PandaEtsVM::ReleaseStartupWaitListTasks()
+{
+    auto *queue = mm_->GetGC()->GetWorkersTaskQueue();
+    if (queue == nullptr) {
+        return;
+    }
+    if (coldStartFallbackWaiterId_ != taskmanager::INVALID_WAITER_ID) {
+        // Signal executes the pending task right away instead of waiting for its expiry
+        queue->SignalWaitList(coldStartFallbackWaiterId_);
+    }
+    if (startupExpiryWaiterId_ != taskmanager::INVALID_WAITER_ID) {
+        queue->SignalWaitList(startupExpiryWaiterId_);
+    }
 }
 
 void PandaEtsVM::NotifyColdStartJustFinish()
@@ -672,6 +700,11 @@ void PandaEtsVM::NotifyColdStartJustFinish()
 
 void PandaEtsVM::NotifyStartupFinished()
 {
+    // Atomic with relaxed order reason: stored under idleNotifyMutex_ during teardown,
+    // no ordering constraints required here
+    if (isTeardownStarted_.load(std::memory_order_relaxed) || !GetGC()->IsGCRunning()) {
+        return;
+    }
     // The fallback task might be starved: finish the skipped young space restore here
     if (IsPostFork()) {
         PostForkEnd();
@@ -681,6 +714,19 @@ void PandaEtsVM::NotifyStartupFinished()
     // thread, no ordering constraints required
     isStartupRestrainActive_.store(false, std::memory_order_relaxed);
     GetGC()->AddGCTask(false, MakePandaUnique<GCTask>(GCTaskCause::STARTUP_COMPLETE_CAUSE));
+}
+
+void PandaEtsVM::HandleIdleNotify(bool isIdleStart, int64_t timestamp, int64_t sleepTime)
+{
+    // Serialize with the teardown stop: either the notification completes before Destroy
+    // proceeds, or it observes the teardown flag and returns
+    os::memory::LockHolder hold(idleNotifyMutex_);
+    // Atomic with relaxed order reason: stored under idleNotifyMutex_ during teardown,
+    // no ordering constraints required here
+    if (isTeardownStarted_.load(std::memory_order_relaxed)) {
+        return;
+    }
+    NotifyIdleState(isIdleStart, timestamp, sleepTime);
 }
 
 void PandaEtsVM::NotifyIdleState(bool isIdleStart, int64_t timestamp, int64_t sleepTime)
@@ -698,15 +744,17 @@ void PandaEtsVM::NotifyIdleState(bool isIdleStart, int64_t timestamp, int64_t sl
     int64_t busyMs = 0;
     if (lastIdleEndMs_ != 0) {
         busyMs = timestamp - lastIdleEndMs_;
+        if (busyMs < 0) {
+            // Monotonic guard: an out-of-order timestamp must not poison the samples
+            busyMs = 0;
+        }
         busyDurationsMs_[busySamplePos_] = busyMs;
         busySamplePos_ = (busySamplePos_ + 1) % IDLE_GC_SAMPLE_COUNT;
     }
     idleStartMs_ = timestamp;
     // The long idle window is interrupted by a long busy segment and restarts from this iteration
     if (busyMs > LONG_IDLE_MAX_BURST_BUSY_MS || longIdleWindowStartMs_ == 0) {
-        longIdleWindowStartMs_ = timestamp;
-        longIdleWindowBusyMs_ = 0;
-        longIdleWindowWakeups_ = 1;
+        RestartLongIdleWindow(timestamp);
     } else {
         longIdleWindowBusyMs_ += busyMs;
         ++longIdleWindowWakeups_;
@@ -715,8 +763,12 @@ void PandaEtsVM::NotifyIdleState(bool isIdleStart, int64_t timestamp, int64_t sl
     if (lastIdleGcFootprint_.load(std::memory_order_relaxed) == 0) {
         // Record baseline on the first idle notification so the idle GC
         // only fires when the heap grows past this point
+        size_t footprint = mm_->GetMemStats()->GetFootprintHeap();
         // Atomic with relaxed order reason: ordering constraints are not required
-        lastIdleGcFootprint_.store(mm_->GetMemStats()->GetFootprintHeap(), std::memory_order_relaxed);
+        lastIdleGcFootprint_.store(footprint, std::memory_order_relaxed);
+        // Atomic with relaxed order reason: data race with GCFinished on the GC thread, no ordering constraints
+        // required
+        lastYoungGcFootprint_.store(footprint, std::memory_order_relaxed);
         return;
     }
     if (TryTriggerLongIdleGc(timestamp)) {
@@ -761,7 +813,8 @@ bool PandaEtsVM::TryTriggerShortIdleGc(int64_t timestamp, int64_t sleepTime)
     }
     size_t footprint = mm_->GetMemStats()->GetFootprintHeap();
     // Atomic with relaxed order reason: data race with GCFinished on the GC thread, no ordering constraints required
-    if (footprint < lastIdleGcFootprint_.load(std::memory_order_relaxed) + IDLE_GC_MIN_ALLOC_BYTES) {
+    size_t youngBaseline = lastYoungGcFootprint_.load(std::memory_order_relaxed);
+    if (youngBaseline != 0 && footprint < youngBaseline + IDLE_GC_MIN_ALLOC_BYTES) {
         return false;
     }
     gc->Trigger(MakePandaUnique<GCTask>(GCTaskCause::IDLE_YOUNG_CAUSE));
@@ -788,10 +841,13 @@ bool PandaEtsVM::TryTriggerLongIdleGc(int64_t timestamp)
     double busyRatioLimit = inBackground ? LONG_IDLE_BUSY_RATIO_BACKGROUND : LONG_IDLE_BUSY_RATIO_FOREGROUND;
     double busyRatio = static_cast<double>(longIdleWindowBusyMs_) / static_cast<double>(windowDuration);
     if (busyRatio > busyRatioLimit) {
+        // The matured window is too busy: restart it instead of carrying the history over
+        RestartLongIdleWindow(timestamp);
         return false;
     }
     if (longIdleWindowWakeups_ * MILLISECONDS_IN_SECOND >
         static_cast<size_t>(windowDuration) * static_cast<size_t>(LONG_IDLE_MAX_WAKEUPS_PER_SEC)) {
+        RestartLongIdleWindow(timestamp);
         return false;
     }
     if (lastIdleGcMs_ != 0 && timestamp - lastIdleGcMs_ < LONG_IDLE_GC_INTERVAL_MS) {
@@ -818,13 +874,33 @@ bool PandaEtsVM::TryTriggerLongIdleGc(int64_t timestamp)
     return true;
 }
 
+void PandaEtsVM::RestartLongIdleWindow(int64_t timestamp)
+{
+    longIdleWindowStartMs_ = timestamp;
+    longIdleWindowBusyMs_ = 0;
+    longIdleWindowWakeups_ = 1;
+}
+
 void PandaEtsVM::IdleGcBaselineListener::GCFinished(const GCTask &task, [[maybe_unused]] size_t heapSizeBeforeGc,
                                                     size_t heapSize)
 {
-    if (task.reason != GCTaskCause::IDLE_CAUSE) {
-        return;
+    if (task.reason == GCTaskCause::IDLE_CAUSE) {
+        vm_->UpdateIdleGcBaseline(heapSize);
     }
-    vm_->UpdateIdleGcBaseline(heapSize);
+    switch (task.collectionType) {
+        case GCCollectionType::YOUNG:
+            // A young-only collection (incl. IDLE_YOUNG_CAUSE)
+            vm_->UpdateYoungGcBaseline(heapSize);
+            break;
+        case GCCollectionType::MIXED:
+        case GCCollectionType::TENURED:
+        case GCCollectionType::FULL:
+            vm_->UpdateIdleGcBaseline(heapSize);
+            vm_->UpdateYoungGcBaseline(heapSize);
+            break;
+        default:
+            break;
+    }
 }
 
 void PandaEtsVM::UpdateIdleGcBaseline(size_t postGcFootprint)
@@ -833,6 +909,12 @@ void PandaEtsVM::UpdateIdleGcBaseline(size_t postGcFootprint)
     // to pre-GC peaks and the idle GC stops being able to fire
     // Atomic with relaxed order reason: data race with the main-thread trigger check, no ordering constraints required
     lastIdleGcFootprint_.store(postGcFootprint, std::memory_order_relaxed);
+}
+
+void PandaEtsVM::UpdateYoungGcBaseline(size_t postGcFootprint)
+{
+    // Atomic with relaxed order reason: data race with the main-thread trigger check, no ordering constraints required
+    lastYoungGcFootprint_.store(postGcFootprint, std::memory_order_relaxed);
 }
 
 void PandaEtsVM::InitializeGC()
@@ -853,6 +935,7 @@ void PandaEtsVM::StartGC()
 void PandaEtsVM::StopGC()
 {
     ASSERT(mm_ != nullptr);
+    ReleaseStartupWaitListTasks();
 
 #if defined(ARK_USE_COMMON_RUNTIME)
     // NOTE(ivagin): #33823 Introduce "IsGCRunning" interface for common_runtime
