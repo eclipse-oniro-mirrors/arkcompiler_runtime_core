@@ -1,155 +1,120 @@
-# verification (static_core) — Agent Guide
+# static_core/verification — Agent guide
 
-> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change.
+> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
-This document is the **full working guide** for **`arkcompiler/runtime_core/static_core/verification`**.
+## 1. Project overview
 
----
+This component belongs to the **static** bytecode workflow. Read the [topic](../../docs/knowledge/bytecode/verification.md) for its responsibility, representations, consumers, and target boundaries.
 
-## What is verification (static_core)?
+## 2. Code map
 
-**verification (static_core)** is the Ark **bytecode semantic verification framework** used by the static VM / ArkTS
-toolchain. It verifies **loaded** methods (runtime `Method`/`Class` objects) for:
+| Path | Responsibility | Risk |
+|---|---|---|
+| [public.cpp](public.cpp) | Implementation entry | 🔴 API or verification boundary |
+| [verifier/BUILD.gn](verifier/BUILD.gn) | Build targets and dependencies | 🟡 Target configuration |
+| [Detailed guide](../../docs/knowledge/bytecode/details/static/verification.md) | Implementation and generated-source map | 🟢 Reference documentation |
 
-- control-flow consistency
-- resolution of referenced types/methods/fields
-- typing checks and type-system consistency
-- abstract interpretation over bytecode
+## 3. Knowledge routing
 
-It is **different** from **`arkcompiler/runtime_core/verifier`**, which focuses on **structural** `.abc` validation
-(checksum, constant pool/literal array integrity, instruction bounds).
+### 3.1 Task routing
 
----
+| Task | Read first |
+|---|---|
+| Trace the main pipeline | [Source or procedure](public.cpp) |
+| Change entity or instruction handling | [Source or procedure](public.cpp) |
+| Review API and ownership | [Source or procedure](default_plugin.h) |
+| Investigate failure handling | [Source or procedure](public.cpp) |
+| Inspect dependencies | [Source or procedure](verifier/BUILD.gn) |
+| Change build configuration | [Source or procedure](verifier/BUILD.gn) |
+| Select regression cases | [Source or procedure](tests/) |
+| Check output compatibility | [Source or procedure](../../docs/knowledge/bytecode/verification.md) |
+| Locate generated-source inputs | [Source or procedure](../../docs/knowledge/bytecode/details/static/verification.md) |
+| Review target boundaries | [Source or procedure](../../docs/knowledge/bytecode/verification.md) |
 
-## High-level pipeline and data flow
+### 3.2 Path routing
 
-### Entry points (public API)
+| Changed path | Read first |
+|---|---|
+| `public.cpp` | [Path](public.cpp) and [source map](../../docs/knowledge/bytecode/details/static/verification.md) |
+| `verifier/BUILD.gn` | [Path](verifier/BUILD.gn) and [source map](../../docs/knowledge/bytecode/details/static/verification.md) |
+| `default_plugin.h` | [Path](default_plugin.h) and [source map](../../docs/knowledge/bytecode/details/static/verification.md) |
+| `plugins.h` | [Path](plugins.h) and [source map](../../docs/knowledge/bytecode/details/static/verification.md) |
+| `tests/` | [Path](tests/) and [source map](../../docs/knowledge/bytecode/details/static/verification.md) |
 
-Located in **`public.h` / `public.cpp`** (namespace **`ark::verifier`**):
+### 3.3 Vocabulary routing
 
-- **`Config *NewConfig()`**, **`bool LoadConfigFile(Config *, std::string_view)`**, **`void DestroyConfig(Config *)`**
-- **`Service *CreateService(config, allocator, linker, cacheFileName)`**, **`DestroyService(service, updateCacheFile)`**
-- **`Status Verify(service, method, mode)`** → `OK` / `FAILED` / `UNKNOWN`
+| Term | Meaning and risk | Read first |
+|---|---|---|
+| Verify | Loaded-method check; preserve status | [Topic](../../docs/knowledge/bytecode/verification.md) |
+| MethodOptions | Selected checks; distinguish disabled modes | [Topic](../../docs/knowledge/bytecode/verification.md) |
+| Cflow | Control-flow model; validate exception edges | [Topic](../../docs/knowledge/bytecode/verification.md) |
+| ABSINT | Abstract interpretation; preserve type rules | [Topic](../../docs/knowledge/bytecode/verification.md) |
+| Result cache | Stored verdict; retain invalidation semantics | [Topic](../../docs/knowledge/bytecode/verification.md) |
 
-### `Verify()` flow (runtime-facing)
+## 4. Constraints and boundaries
 
-1. **Fast skips / cache** (in `public.cpp`):
-   - skip intrinsics
-   - return immediately if already verified
-   - skip if verification disabled for the selected mode
-   - apply debug/config-based “skip verification” rules
-   - consult **`VerificationResultCache`** (if enabled)
-2. **Per-language processor**:
-   - pick a **`TaskProcessor`** by `SourceLang` via **`VerifierService::GetProcessor(lang)`**
-   - each processor has a per-language **`TypeSystem`**
-3. **Class verification**:
-   - ensure the declaring class is verified first (via language plugin `CheckClass`)
-4. **Per-method checks**:
-   - build **`Job(service, method, methodOptions)`**
-   - run **`job.DoChecks(processor->GetTypeSystem())`**
-5. **Record results**:
-   - cache result (if enabled)
-   - set `Method::VerificationStage`
+Before editing, state target, task category, documents read, applicable constraints, validation plan, and applicable skill/workflow. Inherit the knowledge index's shared workflow policy; state none if no skill matches.
 
-### `Job::DoChecks()` (method pipeline)
 
-Defined in **`jobs/job.cpp`**; the order matters:
+### 4.1 Architecture invariants
 
-1. **ResolveIdentifiers**: resolve referenced entities used by bytecode (types, methods, fields)
-2. **CheckCflow**: build **`CflowMethodInfo`** (jump targets, flags, exception handlers)
-3. **ABSINT**: create a **`VerificationContext`** and run **`VerifyMethod`** (abstract interpretation)
+1. Preserve ABC layout, opcodes, object layout, thread models, and atomic semantics unless explicitly requested and manually confirmed.
+2. Keep dynamic and static dependencies separated according to the build definitions.
+3. Preserve public API/error contracts and behavior of emitted or accepted bytecode.
 
-Each step can be enabled/disabled per method via **`MethodOptions`** (`RESOLVE_ID`, `CFLOW`, `ABSINT`).
+### 4.2 Do not
 
----
+- Do not mix the other target's APIs, fixtures, or build labels.
+- Do not hand-edit generated files.
+- Do not weaken validation, remove diagnostics, or discard failing cases to pass tests.
+- Do not add unrelated refactoring or formatting.
+- Do not claim unexecuted validation passed.
 
-## Repository layout (where things live)
+### 4.3 Ask before
 
-### Public interface and orchestration
+- Confirm public API, error-code, permission, or lifecycle changes before editing.
+- Confirm ABC/opcode layouts, persistent formats, and trust-boundary changes before editing.
+- Confirm new production dependencies before adding them.
+- Confirm removal of compatibility logic before editing.
+- Confirm commands that can affect connected devices before running them.
 
-- **`public.h` / `public.cpp`**: API entry points and `Verify()` implementation
-- **`public_internal.h`**: internal `Config`/`Service` structs (opts + debug config + service members)
-- **`verification_options.h` / `verification_options.cpp`**: `VerificationOptions` initialization / teardown
-- **`verifier/verifier.cpp`**: standalone verifier executable (creates runtime, enumerates classes/methods, runs `Verify`)
+### 4.4 Common pitfalls
 
-### Core verification subsystems
+- ❌ Borrowing the other target's API or fixture; inspect this component's topic first.
+- ❌ Editing generated output; locate its specification and regeneration workflow.
+- ❌ Changing expected output to hide a failure; trace the behavior and rerun the affected case.
 
-- **Control flow**: `cflow/` (`CheckCflow`, `CflowMethodInfo`)
-- **Type system**: `type/` (`TypeSystem`, `Type`, signature/type helpers)
-- **Abstract interpretation**: `absint/` (`PrepareVerificationContext`, `VerifyMethod`, exec/reg contexts)
-- **Values/variables**: `value/` (typed values, var bindings, variable tracking)
-- **Jobs / service**: `jobs/` (`Job`, `VerifierService`, `TaskProcessor`)
-- **Config**: `config/` (config parser, method options, debug breakpoints, whitelists)
-- **Cache**: `cache/` (`VerificationResultCache`)
-- **Plugins**: `plugins.h` + generated registration via `plugins.cpp` (includes `plugins_gen.inc`)
-- **Messages**: `messages.yaml` + generated `verifier_messages*` artifacts
+## 5. Build and verification
 
-### Code generation inputs
+Build commands run from the OpenHarmony source root, not this component directory. Select a product that supports the target. This command identifies the component GN target; it is not evidence of a successful build:
 
-- **`verification.yaml`**: compatibility checks definition used to generate helper headers
-- **`messages.yaml`**: verifier message definitions (ids, levels, templates)
-- **`gen/templates/`**: templates for generated headers/inc/cpp
+```bash
+./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/static_core/verification/verifier:verifier_bin
+```
 
----
+Read the [build environment matrix](../../docs/knowledge/bytecode/validation.md) and [component build/test workflow](../../docs/knowledge/bytecode/details/static/verification.md). GN, standalone Ark, and CMake targets are not interchangeable.
 
-## Build and test
+| Change | Minimum validation |
+|---|---|
+| Implementation | Compile selected target; run affected behavioral tests |
+| API or configuration | Check callers, target dependencies, and compatibility |
+| Generated behavior | Regenerate from source; inspect drift; run affected tests |
+| Failure handling | Run malformed/invalid inputs; verify status and diagnostics |
+| Ownership or lifecycle | Exercise valid and invalid object/context usage |
+| Build switches | Compare enabled/disabled dependencies and target availability |
+| Test-only change | Run the changed case and adjacent regression |
+| Documentation | Check English, local links, routing, and whitespace |
 
-- **CMake**: `verification/CMakeLists.txt` wires code generation and (on x86/amd64) GTest/RapidCheck tests.
-  `verifier/CMakeLists.txt` builds the standalone `verifier` executable and generates its options header from
-  `verifier/options.yaml`.
-- **GN**: `verification.gni` lists sources used by targets that embed the verifier.
+Test entry: [tests/](tests/).
 
-Tests live under:
+### 5.1 Done definition
 
-- `verification/tests/` (instruction tests)
-- `verification/*/tests/` (subsystem tests)
-- `verification/util/tests/` (utility library tests, including property tests)
+- Requested behavior and error paths are implemented or documented as applicable.
+- Relevant build, tests, and formatting checks ran, or exact limitations are stated.
+- API, configuration, dependency, and output compatibility were assessed.
+- The diff contains no unrelated changes.
+- This guide and linked knowledge are synchronized.
 
----
+If the build environment is unavailable, do not claim runtime work is complete. Report intended commands, expected outcomes, missing validation, reasons, and alternative review evidence. Never describe unexecuted checks as passed. Fix a failed check and rerun it; do not silently relabel failure as skipped.
 
-## How to add a new feature
-
-### Add a new check or rule
-
-- **Control-flow rules**: extend `cflow/` and update `CheckCflow`.
-- **Type rules**: extend `type/` and/or `TypeSystem` helpers.
-- **Abstract interpretation**: extend `absint/` handlers and `VerificationContext`.
-- **Per-method gating**: add a new `MethodOption::CheckType` and thread it through `Job::DoChecks`.
-
-### Add / extend configuration
-
-- Extend `verification/config/` (handlers + parsers + default config) and update `config/README.md`.
-- Prefer adding method-level options via `MethodOptionsConfig` so you can selectively enable/disable checks.
-
-### Add a language-specific behavior
-
-- Implement language-specific logic via the **plugin interface** (`plugins.h`): `CheckClass`, `NormalizeType`,
-  access-violation checks, and `TypeSystemSetup`.
-- Ensure behavior is safe when multiple languages are loaded in the same process (per-language processors exist).
-
----
-
-## Critical pitfalls / “do not do this”
-
-- **Do not** change the order of `Job::DoChecks` steps lightly: later stages rely on earlier artifacts.
-- **Do not** assume a single global `TypeSystem`: each `TaskProcessor` owns a per-language `TypeSystem`.
-- **Do not** bypass `VerificationResultCache` when it’s enabled (both correctness and performance regress).
-- **Do not** add plugin-dependent state into shared verification objects without considering **all** languages/plugins.
-- **Do not** modify `verification.yaml` or `messages.yaml` without ensuring generated files are rebuilt by CMake/GN.
-
----
-
-## Where to look (quick reference)
-
-| Goal | Location |
-|------|----------|
-| Public API and `Verify()` | `public.h`, `public.cpp` |
-| Per-method pipeline | `jobs/job.h`, `jobs/job.cpp` |
-| Per-language processors | `jobs/service.h`, `jobs/service.cpp` |
-| Control-flow analysis | `cflow/cflow_check.*`, `cflow/cflow_info.*` |
-| Type system | `type/type_system.*`, `type/type_type.*` |
-| Abstract interpretation | `absint/absint.*`, `absint/verification_context.h` |
-| Config parsing | `config/` |
-| Cache | `cache/results_cache.*` |
-| Standalone executable | `verifier/verifier.cpp`, `verifier/options.yaml` |
-
+Final reports must include changed files, validation commands/results, compatibility effects, unverified items, and remaining risks.

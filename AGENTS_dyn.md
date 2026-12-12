@@ -1,9 +1,11 @@
 # ArkTS-Dyn runtime guidance
 
-> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change.
+> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
 Read the [repository guide](AGENTS.md) for shared invariants, approval boundaries and the full directory index.
 Use this page for code outside `static_core/`. For static VM work, start at the [static runtime guide](static_core/AGENTS.md).
+
+For bytecode tooling, first read [the knowledge index](docs/knowledge/README.md), then the matching dynamic component guide. Shared AbcKit and static tools retain their explicit ownership in the index.
 
 ## 1. Route by task, directory or term
 

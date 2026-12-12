@@ -1,139 +1,120 @@
-# disassembler (static_core) — Agent Guide
+# static_core/disassembler — Agent guide
 
-> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change.
+> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
-This document is the **full working guide** for **`arkcompiler/runtime_core/static_core/disassembler`**.
+## 1. Project overview
 
----
+This component belongs to the **static** bytecode workflow. Read the [topic](../../docs/knowledge/bytecode/disassembler.md) for its responsibility, representations, consumers, and target boundaries.
 
-## What is the disassembler (static_core)?
+## 2. Code map
 
-The **disassembler (static_core)** converts **Panda/Ark binary bytecode** (`.abc` files) into **pandasm assembly text** for the **static VM / ArkTS** toolchain. It builds an in-memory **pandasm::Program** and can serialize it to a stream (LITERALS, RECORDS, METHODS, STRING sections), with optional **ProgInfo** for debug/line/column info. It also provides **DisasmBackedDebugInfoExtractor**, which implements **panda_file::DebugInfoExtractor** using disassembly-derived source and line/column/local variable tables.
+| Path | Responsibility | Risk |
+|---|---|---|
+| [disassembler.cpp](disassembler.cpp) | Implementation entry | 🟡 Bytecode behavior |
+| [BUILD.gn](BUILD.gn) | Build targets and dependencies | 🟡 Target configuration |
+| [Detailed guide](../../docs/knowledge/bytecode/details/static/disassembler.md) | Implementation and generated-source map | 🟢 Reference documentation |
 
-This is a **different** implementation from **`arkcompiler/runtime_core/disassembler`** (the dynamic / runtime_core disassembler). The two use different namespaces (`ark::disasm` vs `panda::disasm`), different build targets (`arktsdisassembler`, `arkts_disasm` / output `ark_disasm_static` vs `arkdisassembler`, `ark_disasm`), and different dependencies (libarktsfile, libarktsassembler, runtime profiling vs libpandafile, libarkassembler). The **static_core** version adds **DisasmBackedDebugInfoExtractor** (debug info backed by disassembly) and **profiling** integration; it does not generate **get_ins_info.cpp**.
+## 3. Knowledge routing
 
-Main capabilities:
+### 3.1 Task routing
 
-- **Binary → Program**: Open a `.abc` (by path, or via **SetFile** with an existing **panda_file::File**), then **Disassemble()** to fill **prog_** (record_table, function_table, literalarray_table, module arrays, string table). Overloads: **Disassemble(filenameIn, quiet, skipStrings)**, **Disassemble(const File&, ...)**, **Disassemble(unique_ptr<File>&, ...)**.
-- **Profiling**: **SetProfile(fname)**; destructor calls **profiling::DestroyProfile(profile_, fileLanguage_)**. Used for static runtime profiling when disassembling.
-- **Debug info extractor**: **DisasmBackedDebugInfoExtractor** extends **panda_file::DebugInfoExtractor** and provides **GetLineNumberTable**, **GetColumnNumberTable**, **GetLocalVariableTable**, **GetParameterInfo**, **GetSourceFile**, **GetSourceCode**, **IsUserFile** / **SetUserFile**, backed by disassembly-derived data (e.g. **Disassembly** with sourceCode, lineTable, parameterInfo, localVariableTable).
-- **Serialization**: **Serialize(os, addSeparators, printInformation)** for the full program; **Serialize(method, os, printInformation, lineTable)** for a single method. **CollectInfo()** fills **progInfo_** for verbose output.
-- **Plugin metadata**: **GetLanguageSpecificMetadata()** (generated from plugin YAMLs) for language-specific annotations.
+| Task | Read first |
+|---|---|
+| Trace the main pipeline | [Source or procedure](disassembler.cpp) |
+| Change entity or instruction handling | [Source or procedure](disassembler.cpp) |
+| Review API and ownership | [Source or procedure](accumulators.h) |
+| Investigate failure handling | [Source or procedure](disassembler.cpp) |
+| Inspect dependencies | [Source or procedure](BUILD.gn) |
+| Change build configuration | [Source or procedure](BUILD.gn) |
+| Select regression cases | [Source or procedure](tests/) |
+| Check output compatibility | [Source or procedure](../../docs/knowledge/bytecode/disassembler.md) |
+| Locate generated-source inputs | [Source or procedure](../../docs/knowledge/bytecode/details/static/disassembler.md) |
+| Review target boundaries | [Source or procedure](../../docs/knowledge/bytecode/disassembler.md) |
 
-Public API is the **`ark::disasm::Disassembler`** class in **disassembler.h**. The **`arkts_disasm`** executable (output name **ark_disasm_static**) is a CLI that parses options (help, verbose, quiet, skip-strings, with_separators, debug, debug-file, version, input_file, output_file) and calls **Disassemble**, optionally **CollectInfo**, and **Serialize**. Built as **arktsdisassembler** (shared) and **arktsdisassembler_frontend_static** (static).
+### 3.2 Path routing
 
----
+| Changed path | Read first |
+|---|---|
+| `disassembler.cpp` | [Path](disassembler.cpp) and [source map](../../docs/knowledge/bytecode/details/static/disassembler.md) |
+| `BUILD.gn` | [Path](BUILD.gn) and [source map](../../docs/knowledge/bytecode/details/static/disassembler.md) |
+| `accumulators.h` | [Path](accumulators.h) and [source map](../../docs/knowledge/bytecode/details/static/disassembler.md) |
+| `disasm_backed_debug_info_extractor.h` | [Path](disasm_backed_debug_info_extractor.h) and [source map](../../docs/knowledge/bytecode/details/static/disassembler.md) |
+| `tests/` | [Path](tests/) and [source map](../../docs/knowledge/bytecode/details/static/disassembler.md) |
 
-## High-level pipeline and data flow
+### 3.3 Vocabulary routing
 
-1. **Input**: **Disassemble()** — either open file by path or use **SetFile()** to provide a **panda_file::File**. Options: **quiet**, **skipStrings**.
+| Term | Meaning and risk | Read first |
+|---|---|---|
+| Program | Assembler model; preserve reconstructed entities | [Topic](../../docs/knowledge/bytecode/disassembler.md) |
+| Serialize | Text emission; retain syntax compatibility | [Topic](../../docs/knowledge/bytecode/disassembler.md) |
+| Literal | Tagged value/reference; use the target ISA | [Topic](../../docs/knowledge/bytecode/disassembler.md) |
+| Label | Instruction target; preserve control flow | [Topic](../../docs/knowledge/bytecode/disassembler.md) |
+| Debug info | Source positions; use matching extractor | [Topic](../../docs/knowledge/bytecode/disassembler.md) |
 
-2. **DisassembleImpl** (internal):
-   - Clear and fill: **record_name_to_id_**, **method_name_to_id_**, **string_offset_to_name_**, **modulearray_table_**, **prog_** (Program).
-   - **GetRecords()**: Iterate classes, build **prog_.record_table** and **prog_.function_table** (GetRecord, GetMethods, GetFields, GetMethod, etc.).
-   - **GetLiteralArrays()**: Fill **prog_.literalarray_table** and **modulearray_table_**.
-   - **GetLanguageSpecificMetadata()**: Generated; plugin hooks.
+## 4. Constraints and boundaries
 
-3. **CollectInfo** (optional): Build **DebugInfoExtractor** (or use disasm-backed extractor); fill **progInfo_** (RecordInfo, MethodInfo, line/column/local variable tables) for **Serialize(..., printInformation = true)**.
+Before editing, state target, task category, documents read, applicable constraints, validation plan, and applicable skill/workflow. Inherit the knowledge index's shared workflow policy; state none if no skill matches.
 
-4. **Serialize**: Write source binary comment → LITERALS → RECORDS → METHODS → STRING. Uses **prog_**; if **printInformation** is true, uses **progInfo_** for extra per-instruction/line/column info.
 
-5. **DisasmBackedDebugInfoExtractor**: Construct with **panda_file::File** and optional **onDisasmSourceName** callback. Caches disassembly per method and implements **DebugInfoExtractor** by returning line/column/local variable/parameter/source file/source code from that cache. **IsUserFile** / **SetUserFile** control user-file filtering.
+### 4.1 Architecture invariants
 
-Key data structures:
+1. Preserve ABC layout, opcodes, object layout, thread models, and atomic semantics unless explicitly requested and manually confirmed.
+2. Keep dynamic and static dependencies separated according to the build definitions.
+3. Preserve public API/error contracts and behavior of emitted or accepted bytecode.
 
-- **Disassembler**: **file_** (or external file), **prog_** (Program), **progInfo_** (ProgInfo), **progAnn_** (ProgAnnotations); **record_name_to_id_**, **method_name_to_id_**, **string_offset_to_name_**, **modulearray_table_**; **profile_**, **fileLanguage_** for profiling.
-- **DisasmBackedDebugInfoExtractor**: Extends **DebugInfoExtractor**; holds per-method **Disassembly** (sourceCode, lineTable, parameterInfo, localVariableTable); **sourceNamePrefix_**, **onDisasmSourceName_**.
-- **accumulators.h**: **ProgInfo**, **RecordInfo**, **MethodInfo**, **ProgAnnotations**, **RecordAnnotations**, **LabelTable**, **IdList**.
+### 4.2 Do not
 
----
+- Do not mix the other target's APIs, fixtures, or build labels.
+- Do not hand-edit generated files.
+- Do not weaken validation, remove diagnostics, or discard failing cases to pass tests.
+- Do not add unrelated refactoring or formatting.
+- Do not claim unexecuted validation passed.
 
-## Repository layout (where things live)
+### 4.3 Ask before
 
-### Entry and main logic
+- Confirm public API, error-code, permission, or lifecycle changes before editing.
+- Confirm ABC/opcode layouts, persistent formats, and trust-boundary changes before editing.
+- Confirm new production dependencies before adding them.
+- Confirm removal of compatibility logic before editing.
+- Confirm commands that can affect connected devices before running them.
 
-- **disasm.cpp**: **arkts_disasm** main — **Options** (help, verbose, quiet, skipStrings, with_separators, debug, debug-file, version, input_file, output_file), **PandArgParser**, then **Disassembler::Disassemble**, optional **CollectInfo**, **Serialize** to file. Uses **ark::** logger and **libarkfile** version.
-- **disassembler.h** / **disassembler.cpp**: **ark::disasm::Disassembler** — **Disassemble** (overloads), **Serialize** (full program and single method), **CollectInfo**, **SetProfile**, **SetFile**, **GetMethod**, **GetProgInfo**; private **DisassembleImpl**, **GetRecord**, **AddMethodToTables**, **GetLiteralArray**/ **GetLiteralArrayByOffset**, **FillLiteralData**/ **FillLiteralArrayData**, literal parsing, **BytecodeInstructionToPandasmInstruction** (generated), serialization helpers. Includes **libarkfile** accessors, **runtime/profiling/profiling-disasm-inl.h**, **accumulators.h**, **disasm_plugins.inc**.
+### 4.4 Common pitfalls
 
-### Debug info extractor (static_core only)
+- ❌ Borrowing the other target's API or fixture; inspect this component's topic first.
+- ❌ Editing generated output; locate its specification and regeneration workflow.
+- ❌ Changing expected output to hide a failure; trace the behavior and rerun the affected case.
 
-- **disasm_backed_debug_info_extractor.h** / **disasm_backed_debug_info_extractor.cpp**: **DisasmBackedDebugInfoExtractor** — extends **panda_file::DebugInfoExtractor**; constructor (file, onDisasmSourceName); **GetLineNumberTable**, **GetColumnNumberTable**, **GetLocalVariableTable**, **GetParameterInfo**, **GetSourceFile**, **GetSourceCode**, **IsUserFile**, **SetUserFile**; internal **Disassembly** struct and **GetDisassembly** / **GetDisassemblySourceName**.
+## 5. Build and verification
 
-### Supporting and generated
-
-- **accumulators.h**: **ProgInfo**, **RecordInfo**, **MethodInfo**, **ProgAnnotations**, **RecordAnnotations**, **LabelTable**, **IdList**.
-- Generated under **$target_gen_dir**: **bc_ins_to_pandasm_ins.cpp**, **opcode_translator.cpp** (from **templates/** via **isa_gen_ark_disam**); **type_to_pandasm_type.cpp** (from **$ark_root/disassembler/templates/type_to_pandasm_type.cpp.erb** + libarkfile types.yaml); **disasm_plugins.inc**, **get_language_specific_metadata.inc** (from **templates/** + **ark_plugin_options_yaml**). No **get_ins_info.cpp** in static_core build.
-
-### Plugin integration
-
-- **plugin_arkdisassembler_sources** — Extra sources from plugins (e.g. ETS disassembler).
-- **disasm_plugins.inc.erb**, **get_language_specific_metadata.inc.erb** — Plugin-driven; data from **ark_plugin_options_yaml**.
-
-### Tests
-
-- **tests/**: **extractor_test.cpp**, **functions_test.cpp**, **instructions_test.cpp**, **labels_test.cpp**, **literals_test.cpp**, **metadata_test.cpp**, **records_test.cpp**, **test_debug_info.cpp**. Run via the project test runner.
-
----
-
-## Build and test
-
-### Build
-
-- **Libraries**: **arktsdisassembler** (shared), **arktsdisassembler_frontend_static** (static). Sources: **arkdisassembler_sources** (bc_ins_to_pandasm_ins, opcode_translator, type_to_pandasm_type, **disasm_backed_debug_info_extractor**, disassembler) + **plugin_arkdisassembler_sources**. Deps: **disasm_plugins_inc**, **get_language_specific_metadata_inc**, **isa_gen_ark_disam_*** (bc_ins_to_pandasm_ins, opcode_translator), **type_to_pandasm_type_cpp**, **libarktsassembler**, **libarktsbase**, **libarktsfile**, **runtime:arkruntime_header_deps**. Config: **arkdisassembler_public_config** (include_dirs: assembler, assembler gen, disassembler gen, disasm_plugins_inc output dir).
-- **Executable**: **arkts_disasm** (output_name **ark_disasm_static**) — links **arktsdisassembler_frontend_static**; **install_enable = false**.
-
-From ark root (with static VM / disassembler enabled as needed):
+Build commands run from the OpenHarmony source root, not this component directory. Select a product that supports the target. This command identifies the component GN target; it is not evidence of a successful build:
 
 ```bash
-./ark.py x64.release  # or the target that builds arktsdisassembler / arkts_disasm
+./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/static_core/disassembler:arkts_disasm
 ```
 
-### Test
+Read the [build environment matrix](../../docs/knowledge/bytecode/validation.md) and [component build/test workflow](../../docs/knowledge/bytecode/details/static/disassembler.md). GN, standalone Ark, and CMake targets are not interchangeable.
 
-- Unit tests under **static_core/disassembler/tests/**; run via the project test runner. **extractor_test** exercises **DisasmBackedDebugInfoExtractor**.
+| Change | Minimum validation |
+|---|---|
+| Implementation | Compile selected target; run affected behavioral tests |
+| API or configuration | Check callers, target dependencies, and compatibility |
+| Generated behavior | Regenerate from source; inspect drift; run affected tests |
+| Failure handling | Run malformed/invalid inputs; verify status and diagnostics |
+| Ownership or lifecycle | Exercise valid and invalid object/context usage |
+| Build switches | Compare enabled/disabled dependencies and target availability |
+| Test-only change | Run the changed case and adjacent regression |
+| Documentation | Check English, local links, routing, and whitespace |
 
----
+Test entry: [tests/](tests/).
 
-## How to add a new feature (checklist)
+### 5.1 Done definition
 
-### A) New serialization or metadata
+- Requested behavior and error paths are implemented or documented as applicable.
+- Relevant build, tests, and formatting checks ran, or exact limitations are stated.
+- API, configuration, dependency, and output compatibility were assessed.
+- The diff contains no unrelated changes.
+- This guide and linked knowledge are synchronized.
 
-1. Implement or extend the relevant **Serialize*** or **Get*Info** / **GetMetaData** methods in **disassembler.cpp**. If you need new fields on **ProgInfo**/ **RecordInfo**/ **MethodInfo**, add them in **accumulators.h** and populate them in the appropriate CollectInfo/GetRecordInfo/GetMethodInfo path.
-2. Keep **disassembler.h** in sync (new public helpers if needed). Add or extend tests under **tests/**.
+If the build environment is unavailable, do not claim runtime work is complete. Report intended commands, expected outcomes, missing validation, reasons, and alternative review evidence. Never describe unexecuted checks as passed. Fix a failed check and rerun it; do not silently relabel failure as skipped.
 
-### B) New bytecode instruction or opcode mapping
-
-1. Instruction decoding and pandasm emission are **generated** from ISA (assembler + libarkfile). Update the ISA so **templates/bc_ins_to_pandasm_ins.cpp.erb** and **templates/opcode_translator.cpp.erb** regenerate correctly. Do not hand-edit **bc_ins_to_pandasm_ins.cpp** or **opcode_translator.cpp**.
-2. Rebuild and run **instructions_test** and any instruction-related tests.
-
-### C) DisasmBackedDebugInfoExtractor behavior
-
-1. Extend **DisasmBackedDebugInfoExtractor** (or the per-method **Disassembly** cache) to compute or store the new debug info. Implement the corresponding **DebugInfoExtractor** override (**GetLineNumberTable**, **GetColumnNumberTable**, **GetLocalVariableTable**, **GetParameterInfo**, **GetSourceFile**, **GetSourceCode**, **IsUserFile**).
-2. Ensure the disassembler fills the data that the extractor needs (e.g. when **CollectInfo** is used or when a callback provides source names). Add or extend **extractor_test**.
-
-### D) Plugin or language-specific metadata
-
-1. Plugins register via **ark_plugin_options_yaml**. Implement the plugin's disassembler part and list sources in the plugin's config so they are in **plugin_arkdisassembler_sources**. Extend **disasm_plugins.inc.erb** or **get_language_specific_metadata.inc.erb** so your plugin's metadata hook is generated and called from **GetLanguageSpecificMetadata()**.
-
----
-
-## Critical pitfalls / "do not do this"
-
-- **Do not** mix code or headers from **runtime_core/disassembler** (panda::disasm, get_ins_info, PANDA_WITH_ECMASCRIPT) with **static_core/disassembler** (ark::disasm, DisasmBackedDebugInfoExtractor, profiling). They are separate implementations with different namespaces and build targets.
-- **Do not** edit generated files (**bc_ins_to_pandasm_ins.cpp**, **opcode_translator.cpp**, **type_to_pandasm_type.cpp**, **disasm_plugins.inc**, **get_language_specific_metadata.inc**) by hand. Change the `.erb` templates and/or plugin YAMLs and regenerate.
-- **Do not** assume **ProgInfo** is populated before **CollectInfo()** is called; Serialize with **printInformation == true** only makes sense after CollectInfo.
-- **Do not** open or serialize without ensuring the disassembler has a valid file (via **Disassemble(path)** or **SetFile**); the CLI and callers should handle open failure.
-- When adding **DisasmBackedDebugInfoExtractor** behavior, ensure the disassembler actually fills the data the extractor reads (e.g. line table, source code) in the code paths that the extractor uses.
-
----
-
-## Where to look (quick reference)
-
-| Goal | Location |
-|------|----------|
-| Entry and API | **disasm.cpp**, **disassembler.h**, **disassembler.cpp** |
-| Debug info (static_core) | **disasm_backed_debug_info_extractor.h**, **disasm_backed_debug_info_extractor.cpp** |
-| Accumulators | **accumulators.h** |
-| Generated | **templates/bc_ins_to_pandasm_ins.cpp.erb**, **templates/opcode_translator.cpp.erb**, **templates/disasm_plugins.inc.erb**, **templates/get_language_specific_metadata.inc.erb**; **$ark_root/disassembler/templates/type_to_pandasm_type.cpp.erb** |
-| Build | **BUILD.gn** (arktsdisassembler, arktsdisassembler_frontend_static, arkts_disasm, isa_gen_ark_disam, type_to_pandasm_type_cpp, disasm_plugins_inc, get_language_specific_metadata_inc) |
-| Tests | **tests/extractor_test.cpp**, **tests/functions_test.cpp**, **tests/instructions_test.cpp**, **tests/labels_test.cpp**, **tests/literals_test.cpp**, **tests/metadata_test.cpp**, **tests/records_test.cpp**, **tests/test_debug_info.cpp** |
+Final reports must include changed files, validation commands/results, compatibility effects, unverified items, and remaining risks.

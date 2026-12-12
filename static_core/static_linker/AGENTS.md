@@ -1,131 +1,122 @@
-# static_linker — Agent Guide
+# static_core/static_linker — Agent guide
 
-> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change.
+> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
-This document is the **full working guide** for **`arkcompiler/runtime_core/static_core/static_linker`**.
+## 1. Project overview
 
----
+This component belongs to the **static** bytecode workflow. Read the [topic](../../docs/knowledge/bytecode/static-linker.md) for its responsibility, representations, consumers, and target boundaries.
 
-## What is static_linker?
+## 2. Code map
 
-**static_linker** is the Ark **static linker** for Panda (`.abc`) files. It reads one or more input `.abc` files, merges them into a single output file, resolves cross-file references (classes, methods, fields, foreign methods/fields), patches bytecode to use the merged indices, optionally strips unused code and debug info, and writes the result. It is used in the **static VM / ArkTS** toolchain (e.g. ahead-of-time linking of application and libraries).
+| Path | Responsibility | Risk |
+|---|---|---|
+| [linker.cpp](linker.cpp) | Implementation entry | 🟡 Bytecode behavior |
+| [BUILD.gn](BUILD.gn) | Build targets and dependencies | 🟡 Target configuration |
+| [Detailed guide](../../docs/knowledge/bytecode/details/static/static_linker.md) | Implementation and generated-source map | 🟢 Reference documentation |
 
-Main capabilities:
+## 3. Knowledge routing
 
-- **Single entry**: **`Link(conf, output, input)`** — runs the full pipeline: Read → Merge → Parse → TryDelete → ComputeLayout → Patch → Write. Public API is in **linker.h** (namespace **ark::static_linker**).
-- **Merge**: Combine multiple Panda files into one **ItemContainer**; resolve class redefinition (allowed only for *partial* classes such as `_GLOBAL`); merge regular classes, foreign classes, methods, fields, foreign methods/fields; deduplicate where applicable.
-- **Parse**: Resolve annotations and references; build **knownItems_** (old → new) and **cameFrom_**; handle deferred annotation failures.
-- **TryDelete**: Entry-point–based stripping of unused code when **strip-unused** is enabled (**entryNames** / **allFileIsEntry**).
-- **Layout & patch**: Compute final layout; **CodePatcher** rewrites bytecode (string IDs, literal array IDs, indexed refs) to point into the merged container; line number program deduplication and debug info updates.
-- **Config**: **stripDebugInfo**, **partial** / **remainsPartial** class sets, **entryNames**, **allFileIsEntry**. CLI options come from **options.yaml** (generated **link_options.h**).
-- **Hybrid AOP transform**: when **transform-lib** is set, **ark_link** skips the link pipeline and hands the two input `.abc` files to the `TransformHybrid` symbol of the given library (**aop_util.h** / **aop_util.cpp**).
+### 3.1 Task routing
 
-Artifacts: **libarklinker** (shared/static library) and **ark_link** (executable). The executable supports `@file` list inputs and writes errors to stderr; **--show-stats** prints timing and item counts.
+| Task | Read first |
+|---|---|
+| Trace the main pipeline | [Source or procedure](linker.cpp) |
+| Change entity or instruction handling | [Source or procedure](linker.cpp) |
+| Review API and ownership | [Source or procedure](linker.h) |
+| Investigate failure handling | [Source or procedure](linker.cpp) |
+| Inspect dependencies | [Source or procedure](BUILD.gn) |
+| Change build configuration | [Source or procedure](BUILD.gn) |
+| Select regression cases | [Source or procedure](tests/) |
+| Check output compatibility | [Source or procedure](../../docs/knowledge/bytecode/static-linker.md) |
+| Locate generated-source inputs | [Source or procedure](../../docs/knowledge/bytecode/details/static/static_linker.md) |
+| Review target boundaries | [Source or procedure](../../docs/knowledge/bytecode/static-linker.md) |
 
----
+### 3.2 Path routing
 
-## High-level pipeline and data flow
+| Changed path | Read first |
+|---|---|
+| `linker.cpp` | [Path](linker.cpp) and [source map](../../docs/knowledge/bytecode/details/static/static_linker.md) |
+| `link.cpp` | [Path](link.cpp) and [source map](../../docs/knowledge/bytecode/details/static/static_linker.md) |
+| `aop_util.h` / `aop_util.cpp` | [Path](aop_util.cpp) and [source map](../../docs/knowledge/bytecode/details/static/static_linker.md) |
+| `BUILD.gn` | [Path](BUILD.gn) and [source map](../../docs/knowledge/bytecode/details/static/static_linker.md) |
+| `linker.h` | [Path](linker.h) and [source map](../../docs/knowledge/bytecode/details/static/static_linker.md) |
+| `linker_context.h` | [Path](linker_context.h) and [source map](../../docs/knowledge/bytecode/details/static/static_linker.md) |
+| `tests/` | [Path](tests/) and [source map](../../docs/knowledge/bytecode/details/static/static_linker.md) |
 
-1. **Input**: **Config** (stripDebugInfo, partial, remainsPartial, entryNames, allFileIsEntry) and a list of `.abc` paths. The **ark_link** binary may expand `@path` to a list of files (one path per line).
+### 3.3 Vocabulary routing
 
-2. **Pipeline** (see **linker.cpp**):
-   - **Read**: Open each input with **FileReader**, store in **readers_**; load into **ItemContainer** (conceptual; actual merge is in Merge).
-   - **Merge**: Set entity offsets; **AddRegularClasses** (forward-declare regular classes, check redefinition); collect foreign classes into **knownItems_**; **FillRegularClasses**; iterate all indexable items and **MergeItem** (foreign methods/fields, etc.); run **deferredFailedAnnotations_**.
-   - **Parse**: Resolve annotations and references; ensure all referenced entities exist in the merged container.
-   - **TryDelete**: Remove unreachable code when strip-unused is enabled (entry points from **entryNames** or all classes if **allFileIsEntry**).
-   - **ComputeLayout**: Finalize offsets/sizes of the merged container.
-   - **Patch**: For each **CodeData**, **ProcessCodeData** builds **CodePatcher** changes (indexed, string, literal-array); **ApplyDeps** / **TryDeletePatch** / **Patch** apply them; line number and debug info are updated (e.g. **LinkerDebugInfoUpdater** in **linker_code_parser_context.cpp**).
-   - **Write**: **cont_.Write(&writer)** to **output**.
+| Term | Meaning and risk | Read first |
+|---|---|---|
+| Config | Link policy; preserve stripping behavior | [Topic](../../docs/knowledge/bytecode/static-linker.md) |
+| Partial class | Merge contract; retain allowed unresolved refs | [Topic](../../docs/knowledge/bytecode/static-linker.md) |
+| Layout | Final offsets; patch only after layout | [Topic](../../docs/knowledge/bytecode/static-linker.md) |
+| CodePatcher | Reference rewriting; preserve indices | [Topic](../../docs/knowledge/bytecode/static-linker.md) |
+| Entry names | Reachability roots; retain live code | [Topic](../../docs/knowledge/bytecode/static-linker.md) |
 
-3. **Output**: One linked `.abc` file; **Result** (errors, stats: elapsed times, itemsCount, classCount, codeCount, debugCount, deduplicatedForeigners).
+## 4. Constraints and boundaries
 
-Key data structures:
+Before editing, state target, task category, documents read, applicable constraints, validation plan, and applicable skill/workflow. Inherit the knowledge index's shared workflow policy; state none if no skill matches.
 
-- **Context**: Holds **Config**, **Result**, **ItemContainer cont_**, **readers_**, **knownItems_** (old→new), **cameFrom_** (item→reader), **codeDatas_**, **CodePatcher patcher_**, **foreignFields_** / **foreignMethods_** maps, **literalArrayId_**.
-- **CodePatcher**: **changes_** (IndexedChange, StringChange, LiteralArrayChange, string, or function); **ranges_**; **Add** / **ApplyDeps** / **TryDeletePatch** / **Patch** / **Devour**.
-- **CodeData**: code vector, old/new **MethodItem**, **FileReader**, **patchLnp** flag.
 
----
+### 4.1 Architecture invariants
 
-## Repository layout (where things live)
+1. Preserve ABC layout, opcodes, object layout, thread models, and atomic semantics unless explicitly requested and manually confirmed.
+2. Keep dynamic and static dependencies separated according to the build definitions.
+3. Preserve public API/error contracts and behavior of emitted or accepted bytecode.
 
-### Entry and API
+### 4.2 Do not
 
-- **linker.h** — **Config**, **DefaultConfig()**, **Result**, **Link(conf, output, input)**. Namespace **ark::static_linker**.
-- **linker.cpp** — **Link()** implementation: creates **Context**, runs Read → Merge → Parse → TryDelete → ComputeLayout → Patch → Write; fills **Result.stats.elapsed** and **Result.stats** (items, classes, code, debug, deduplicatedForeigners); **operator<<(Result::Stats)**.
-- **link.cpp** — **ark_link** main: **PandArgParser** + **Options** (from **options.yaml**); **CollectAbcFiles** (expand `@file`); **ReadDependenciesFromConfig** (strip-unused, entry list); builds **Config** and calls **Link**; prints errors and optional stats. When **transform-lib** is set, **TransformLib** delegates to **AopUtil::AopTransform** instead of linking.
-- **aop_util.h / aop_util.cpp** — **AopUtil** (library suffix check, `TransformHybrid` symbol lookup through `ark::os::library_loader`, transform invocation), **FileSuffix**, **EMPTY_AOP_ABC_PATH**.
+- Do not mix the other target's APIs, fixtures, or build labels.
+- Do not hand-edit generated files.
+- Do not weaken validation, remove diagnostics, or discard failing cases to pass tests.
+- Do not add unrelated refactoring or formatting.
+- Do not claim unexecuted validation passed.
 
-### Context and patching
+### 4.3 Ask before
 
-- **linker_context.h** — **Context**, **CodePatcher** (and change types), **CodeData**, **Helpers::BreakProto**; **ErrorDetail** / **ErrorToStringWrapper**; private merge/parse/patch helpers.
-- **linker_context.cpp** — **Context::Read**, **Merge** (AddRegularClasses, FillRegularClasses, MergeItem), **Parse**, **TryDelete**, **ComputeLayout**, **Patch**; **MergeClass** / **MergeMethod** / **MergeField**; **MergeForeignMethod** / **MergeForeignField** (and Create); **TryFindField** / **TryFindMethod**; annotation/value mapping (**AnnotFromOld**, **ValueFromOld**, etc.); **ProcessCodeData** orchestration.
-- **linker_code_parser_context.cpp** — **CodePatcher::Add** / **ApplyDeps** / **TryDeletePatch** / **Patch**; **LinkerDebugInfoUpdater** / **LinkerDebugInfoScrapper**; **Context::HandleStringId**, **Context::HandleLiteralArrayId**, **Context::ProcessCodeData** (bytecode walk, collect patcher changes).
-- **linker_context_misc.cpp** — **ReprItem**, **ReprMethod**, **ReprValueItem** (for error/diagnostic output); **ErrorToStringWrapper::operator<<**; **DemangleName**; other helpers (used by tests via direct include of **linker_context_misc.cpp**).
+- Confirm public API, error-code, permission, or lifecycle changes before editing.
+- Confirm ABC/opcode layouts, persistent formats, and trust-boundary changes before editing.
+- Confirm new production dependencies before adding them.
+- Confirm removal of compatibility logic before editing.
+- Confirm commands that can affect connected devices before running them.
 
-### Build and options
+### 4.4 Common pitfalls
 
-- **CMakeLists.txt** — **panda_add_library(arklinker)** (aop_util.cpp, linker.cpp, linker_context.cpp, linker_context_misc.cpp, linker_code_parser_context.cpp); **panda_add_executable(ark_link**, link.cpp); **panda_gen_options(ark_link**, options.yaml → link_options.h); test subdir.
-- **BUILD.gn** — **arklinker** (shared), **arklinker_static**, **ark_link** executable; **ark_gen_file("link_options_h")**; **group("static_linker")**.
-- **options.yaml** — **log-level**, **output**, **partial-classes**, **remains-partial-classes**, **show-stats**, **strip-debug-info**, **strip-unused**, **strip-unused-skiplist**, **transform-lib**. Namespace **ark::static_linker**; generates **generated/link_options.h** (e.g. **Options** class).
+- ❌ Borrowing the other target's API or fixture; inspect this component's topic first.
+- ❌ Editing generated output; locate its specification and regeneration workflow.
+- ❌ Changing expected output to hide a failure; trace the behavior and rerun the affected case.
 
-### Tests
+## 5. Build and verification
 
-- **tests/linker_test.cpp** — GTest: **TestSingle** (single .abc: build from .pa, link, optionally run with **ExecPanda**, compare to .gold); **TestMultiple** (multiple .abc with permutations, optional dedup stats); tests for hello_world, lit_array, exceptions, foreign method/field (and bad/overloaded/dedup variants), unresolved_global, lnp_dedup, strip-debug-info, **ReprValueItem** / **ReprArrayValueItem**, loop superclass (if **TEST_STATIC_LINKER_WITH_STS**).
-- **tests/aop_util_test.cpp** — GTest: **AopUtil** (suffix checks, **TransformHybrid** lookup and invocation through the test transform library, transform failure) and the **ark_link --transform-lib** command line (two input files, **EMPTY_AOP_ABC_PATH**, exit codes). Library and symbol loading failures are not covered.
-- **tests/CMakeLists.txt** — **panda_add_gtest(static_linker_tests)**; **arklinker**, **arkruntime**, **arkassembler**; **aop_transform_test_lib** (shared test transform library) and **ark_link** as dependencies; copy **data** to binary dir; list of .pa / .gold for gen.
-- **tests/data/** — **single/** (e.g. hello_world.pa/.gold, lit_array, exceptions, lnp_dedup, unresolved_global); **multi/** (e.g. fmethod, ffield, dedup_field, dedup_method, bad_*, ffield_overloaded, fmethod_overloaded*, out.gold); **aop/transform_lib.cpp** (test transform library: records the two arguments to `aop_transform_record.txt`, returns 1 for a static abc file named `fail.abc`).
+Build commands run from the OpenHarmony source root, not this component directory. Select a product that supports the target. This command identifies the component GN target; it is not evidence of a successful build:
 
----
+```bash
+./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/static_core/static_linker:ark_link
+```
 
-## Build and test
+Read the [build environment matrix](../../docs/knowledge/bytecode/validation.md) and [component build/test workflow](../../docs/knowledge/bytecode/details/static/static_linker.md). GN, standalone Ark, and CMake targets are not interchangeable.
 
-- **CMake**: From a Panda/Ark build tree that supports static_core: configure with **PANDA_WITH_TESTS**, build the **arklinker** and **ark_link** targets; run **static_linker_tests** (e.g. `ctest -R static_linker` or run the test binary).
-- **GN**: Build **//path/to/static_linker:ark_link** and **:arklinker** (or **:static_linker** group). Tests may be in a separate test target if defined.
-- **Options**: Generated header is **generated/link_options.h** (from **options.yaml**); **link.cpp** includes it as **generated/link_options.h** (path depends on build).
+| Change | Minimum validation |
+|---|---|
+| Implementation | Compile selected target; run affected behavioral tests |
+| API or configuration | Check callers, target dependencies, and compatibility |
+| Generated behavior | Regenerate from source; inspect drift; run affected tests |
+| Failure handling | Run malformed/invalid inputs; verify status and diagnostics |
+| Ownership or lifecycle | Exercise valid and invalid object/context usage |
+| Build switches | Compare enabled/disabled dependencies and target availability |
+| Test-only change | Run the changed case and adjacent regression |
+| Documentation | Check English, local links, routing, and whitespace |
 
----
+Test entry: [tests/](tests/).
 
-## How to add a new feature
+### 5.1 Done definition
 
-1. **Config/CLI**: Add option in **options.yaml** (namespace **ark::static_linker**); rebuild to get **link_options.h**; in **link.cpp** map the option into **Config** (e.g. partial, remainsPartial, entryNames, stripDebugInfo) and pass **Config** to **Link**.
-2. **Pipeline step**: If you need a new phase, add a **Context** method (e.g. **Context::NewStep()**) and call it from **Link()** in **linker.cpp** in the right order (e.g. after Merge, before Layout); keep error handling via **HasErrors()** / **GetResult()**.
-3. **Merge rules**: For new item types or merge semantics, extend **MergeItem** in **linker_context.cpp** and the **knownItems_** / **cameFrom_** updates; for class-level rules use **AddRegularClasses** / **FillRegularClasses** and **CheckClassRedifinition**.
-4. **Bytecode patching**: New instruction or reference types should be handled in **ProcessCodeData** / **HandleStringId** / **HandleLiteralArrayId** (or new handlers) in **linker_code_parser_context.cpp**; add **CodePatcher** change types in **linker_context.h** if needed and apply them in **CodePatcher::Patch** / **ApplyDeps** / **TryDeletePatch**.
-5. **Tests**: Add single-file cases under **tests/data/single/** (**.pa** + **.gold** for stdout) or multi-file under **tests/data/multi/<scenario>/** (e.g. **1.pa**, **2.pa**, **out.gold**); add a **TEST(linkertests, ...)** in **linker_test.cpp** using **TestSingle** or **TestMultiple**; if you added **.pa**/**.gold** files, list them in **tests/CMakeLists.txt** (**test_asm_files** / copy) so they are present in the test run dir.
+- Requested behavior and error paths are implemented or documented as applicable.
+- Relevant build, tests, and formatting checks ran, or exact limitations are stated.
+- API, configuration, dependency, and output compatibility were assessed.
+- The diff contains no unrelated changes.
+- This guide and linked knowledge are synchronized.
 
----
+If the build environment is unavailable, do not claim runtime work is complete. Report intended commands, expected outcomes, missing validation, reasons, and alternative review evidence. Never describe unexecuted checks as passed. Fix a failed check and rerun it; do not silently relabel failure as skipped.
 
-## Critical pitfalls / "do not do this"
-
-- **Do not** change the order of pipeline stages (Read → Merge → Parse → TryDelete → ComputeLayout → Patch → Write) without understanding dependencies: e.g. Patch needs layout and knownItems_; TryDelete needs entry points and merged items.
-- **Do not** assume input file order is fixed: multi-file tests permute order; merge and resolution must be order-independent where the spec allows.
-- **Do not** add mutable global state for linker logic: **Context** holds all state; **Link()** is re-entrant modulo shared **Config** and input paths.
-- **Do not** forget **remainsPartial**: Classes in **remainsPartial** (e.g. `_GLOBAL`) may keep unresolved methods/fields; otherwise unresolved refs are errors.
-- **Do not** patch bytecode before **ComputeLayout**: indices and offsets are only final after layout.
-- **Do not** use **ItemContainer** or **FileReader** after they have been moved or destroyed; **Context** keeps **readers_** and **cont_** for the whole pipeline.
-
----
-
-## Where to look (quick reference)
-
-| Goal | Location |
-|------|----------|
-| Main API and pipeline | **linker.h**, **linker.cpp** |
-| Merge and context state | **linker_context.h**, **linker_context.cpp** |
-| Bytecode parsing and patching | **linker_code_parser_context.cpp** |
-| CodePatcher change application | **linker_context.h** (CodePatcher), **linker_code_parser_context.cpp** |
-| Error formatting / Repr | **linker_context_misc.cpp**, **linker_context.h** (ErrorDetail) |
-| CLI and options | **link.cpp**, **options.yaml**, generated **link_options.h** |
-| Tests and test data | **tests/linker_test.cpp**, **tests/data/single/** and **tests/data/multi/** |
-| Build | **CMakeLists.txt**, **BUILD.gn** |
-
----
-
-## Dependencies
-
-- **libarkfile**: **FileReader**, **ItemContainer**, **FileWriter**, **BytecodeInstruction**, file items (class, method, field, code, string, literal array, debug, etc.).
-- **libarkbase**: **Logger**, **PandArgParser**, **macros**, **os/file**, **os/mutex**, **utils/utf**.
-- **options**: Generated from **options.yaml** via **panda_gen_options** / **ark_gen_file** (templates/options).
-
-Tests additionally depend on **arkassembler** (pandasm parser/emitter), **arkruntime** (for **ExecPanda**), and **arkstdlib**.
+Final reports must include changed files, validation commands/results, compatibility effects, unverified items, and remaining risks.

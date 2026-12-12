@@ -1,164 +1,120 @@
-# libabckit (AbcKit) — Agent Guide
+# libabckit — Agent guide
 
-> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change.
+> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
-This document is the **full working guide** for **`arkcompiler/runtime_core/libabckit`**.
+## 1. Project overview
 
-Source-of-truth docs already in repo: **doc/implementation_description.md**, **doc/mini_cookbook.md**, **doc/how_to_build_and_test.md** (and `_zh` variants).
+This component belongs to the **shared** bytecode workflow. Read the [topic](../docs/knowledge/bytecode/abckit.md) for its responsibility, representations, consumers, and target boundaries.
 
----
+## 2. Code map
 
-## What is libabckit?
+| Path | Responsibility | Risk |
+|---|---|---|
+| [src/abckit_impl.cpp](src/abckit_impl.cpp) | Implementation entry | 🔴 API or verification boundary |
+| [BUILD.gn](BUILD.gn) | Build targets and dependencies | 🟡 Target configuration |
+| [Detailed guide](../docs/knowledge/bytecode/details/shared/libabckit.md) | Implementation and generated-source map | 🟢 Reference documentation |
 
-**libabckit** is a library to **inspect and modify Ark bytecode** (`.abc`).
+## 3. Knowledge routing
 
-It supports:
+### 3.1 Task routing
 
-- **Dynamic ABC**: bytecode produced from **JS** and **ArkTS** (handled via the **dynamic** runtime).
-- **Static ABC**: bytecode produced from **static ArkTS** (handled via the **static** runtime).
+| Task | Read first |
+|---|---|
+| Trace the main pipeline | [Source or procedure](src/abckit_impl.cpp) |
+| Change entity or instruction handling | [Source or procedure](src/abckit_impl.cpp) |
+| Review API and ownership | [Source or procedure](src/abckit_impl.cpp) |
+| Investigate failure handling | [Source or procedure](src/abckit_impl.cpp) |
+| Inspect dependencies | [Source or procedure](BUILD.gn) |
+| Change build configuration | [Source or procedure](BUILD.gn) |
+| Select regression cases | [Source or procedure](tests/) |
+| Check output compatibility | [Source or procedure](../docs/knowledge/bytecode/abckit.md) |
+| Locate generated-source inputs | [Source or procedure](../docs/knowledge/bytecode/details/shared/libabckit.md) |
+| Review target boundaries | [Source or procedure](../docs/knowledge/bytecode/abckit.md) |
 
-The public API is provided in:
+### 3.2 Path routing
 
-- **C API**: **include/libabckit/c/** (abckit.h, metadata_core.h, ir_core.h, isa/isa_dynamic.h, isa/isa_static.h, extensions/js/, extensions/arkts/)
-- **C++ API wrappers**: **include/libabckit/cpp/** (higher-level OO wrappers around the C API)
+| Changed path | Read first |
+|---|---|
+| `src/abckit_impl.cpp` | [Path](src/abckit_impl.cpp) and [source map](../docs/knowledge/bytecode/details/shared/libabckit.md) |
+| `BUILD.gn` | [Path](BUILD.gn) and [source map](../docs/knowledge/bytecode/details/shared/libabckit.md) |
+| `tests/` | [Path](tests/) and [source map](../docs/knowledge/bytecode/details/shared/libabckit.md) |
+| `src/` | [Path](src/) and [source map](../docs/knowledge/bytecode/details/shared/libabckit.md) |
+| `include/` | [Path](include/) and [source map](../docs/knowledge/bytecode/details/shared/libabckit.md) |
 
----
+### 3.3 Vocabulary routing
 
-## High-level pipeline / internal representations
+| Term | Meaning and risk | Read first |
+|---|---|---|
+| AbckitFile | Opaque file handle; preserve ownership and lifecycle | [Topic](../docs/knowledge/bytecode/abckit.md) |
+| frontend | File mode; dispatch write/close correctly | [Topic](../docs/knowledge/bytecode/abckit.md) |
+| target | Module language target; select the matching API | [Topic](../docs/knowledge/bytecode/abckit.md) |
+| Graph | Function IR; keep allocator/context ownership | [Topic](../docs/knowledge/bytecode/abckit.md) |
+| last-error | Thread-local status; preserve failure reporting | [Topic](../docs/knowledge/bytecode/abckit.md) |
 
-Transformations flow through these representations:
+## 4. Constraints and boundaries
 
-1. `.abc` file is opened into **panda_file** (dynamic: **panda::**, static: **ark::**).
-2. **abc2program** converts **panda_file** → **pandasm** (program-level representation).
-3. **Metadata APIs** inspect/modify **pandasm** (modules, namespaces, classes, functions, annotations, literals, …).
-4. When graph-level work is required: convert function back to **panda_file** (IR builder consumes panda_file), then IR builder creates **ark::compiler::Graph**.
-5. **Graph APIs / ISA APIs** inspect/modify **Graph** (basic blocks, instructions).
-6. Codegen converts **Graph** → bytecode (**pandasm** function body) and replaces the original.
-7. **writeAbc** writes **pandasm** back to `.abc`.
+Before editing, state target, task category, documents read, applicable constraints, validation plan, and applicable skill/workflow. Inherit the knowledge index's shared workflow policy; state none if no skill matches.
 
-Key takeaway:
 
-- **Metadata layer** ≈ **pandasm**
-- **Graph layer** ≈ **ark::compiler::Graph** (single internal IR used for both dynamic and static)
+### 4.1 Architecture invariants
 
----
+1. Preserve ABC layout, opcodes, object layout, thread models, and atomic semantics unless explicitly requested and manually confirmed.
+2. Keep dynamic and static dependencies separated according to the build definitions.
+3. Preserve public API/error contracts and behavior of emitted or accepted bytecode.
 
-## Repository layout (where things live)
+### 4.2 Do not
 
-### Public headers
+- Do not mix the other target's APIs, fixtures, or build labels.
+- Do not hand-edit generated files.
+- Do not weaken validation, remove diagnostics, or discard failing cases to pass tests.
+- Do not add unrelated refactoring or formatting.
+- Do not claim unexecuted validation passed.
 
-- **C API** entry and versioning: **include/libabckit/c/abckit.h**, **api_version.h**, **statuses.h**
-- **Core metadata**: **include/libabckit/c/metadata_core.h**
-- **Graph / IR**: **include/libabckit/c/ir_core.h**
-- **ISA** (flavor-specific): **include/libabckit/c/isa/isa_dynamic.h**, **isa/isa_static.h**
-- **Language extensions**: **include/libabckit/c/extensions/js/metadata_js.h**, **extensions/arkts/metadata_arkts.h**
+### 4.3 Ask before
 
-### Core implementation (dispatch + common logic)
+- Confirm public API, error-code, permission, or lifecycle changes before editing.
+- Confirm ABC/opcode layouts, persistent formats, and trust-boundary changes before editing.
+- Confirm new production dependencies before adding them.
+- Confirm removal of compatibility logic before editing.
+- Confirm commands that can affect connected devices before running them.
 
-Located in **src/**:
+### 4.4 Common pitfalls
 
-- **abckit_impl.cpp** — top-level API glue
-- **metadata_inspect_impl.cpp**, **metadata_modify_impl.cpp**
-- **metadata_js_*_impl.cpp**, **metadata_arkts_*_impl.cpp**, **metadata_unknown_*_impl.cpp**
-- **ir_impl.cpp**, **ir_interface_impl.cpp**
-- **isa_dynamic_impl.cpp**, **isa_static_impl.cpp**, **isa_dynamic_impl_instr_*.cpp**
+- ❌ Borrowing the other target's API or fixture; inspect this component's topic first.
+- ❌ Editing generated output; locate its specification and regeneration workflow.
+- ❌ Changing expected output to hide a failure; trace the behavior and rerun the affected case.
 
-These files validate arguments, set last-error, perform **target dispatch** (dynamic vs static), and build/own **opaque Abckit\*** structs.
+## 5. Build and verification
 
-### Runtime-specific implementations (do not mix includes)
-
-- **src/adapter_dynamic/** — **dynamic** runtime only
-- **src/adapter_static/** — **static** runtime only
-  - Static module renames use the defining module's object literal index. A literal can have a host in another module's namespace or no host. Keep the record, constructor signature and all type IDs (including arrays and unions) in sync. Reindex literals only after instruction refresh. Reject conflicting record names before mutation and discard a file if a later failure leaves a partial rename.
-
-**Rule:** Do not include both runtimes' headers in the same `.cpp`; the repo enforces separation (header name collisions and include-path setup).
-
-### Wrappers (bridging dynamic and static safely)
-
-- **src/wrappers/** — used when a feature needs both runtimes but must avoid including both header sets in one TU.
-
----
-
-## Error handling conventions (C API)
-
-Most C API functions set a global “last error” status and return either a value/pointer or a boolean for success.
-
-Patterns: **LIBABCKIT_CLEAR_LAST_ERROR**, **LIBABCKIT_BAD_ARGUMENT(x, ret)**, **impl->getLastError()** for callers. When adding or changing APIs, keep these conventions.
-
----
-
-## Build and test (common commands)
-
-### Build packages (Linux example)
+Build commands run from the OpenHarmony source root, not this component directory. Select a product that supports the target. This command identifies the component GN target; it is not evidence of a successful build:
 
 ```bash
-./ark.py x64.release abckit_packages --gn-args="is_standard_system=true abckit_enable=true enable_cmc_gc=false"
+./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/libabckit:abckit_packages
 ```
 
-### Run tests
+Read the [build environment matrix](../docs/knowledge/bytecode/validation.md) and [component build/test workflow](../docs/knowledge/bytecode/details/shared/libabckit.md). GN, standalone Ark, and CMake targets are not interchangeable.
 
-```bash
-./ark.py x64.release abckit_tests --gn-args="is_standard_system=true abckit_enable=true abckit_enable_tests=true enable_cmc_gc=false"
-```
+| Change | Minimum validation |
+|---|---|
+| Implementation | Compile selected target; run affected behavioral tests |
+| API or configuration | Check callers, target dependencies, and compatibility |
+| Generated behavior | Regenerate from source; inspect drift; run affected tests |
+| Failure handling | Run malformed/invalid inputs; verify status and diagnostics |
+| Ownership or lifecycle | Exercise valid and invalid object/context usage |
+| Build switches | Compare enabled/disabled dependencies and target availability |
+| Test-only change | Run the changed case and adjacent regression |
+| Documentation | Check English, local links, routing, and whitespace |
 
-### Full self-check (format + tidy + tests)
+Test entry: [tests/](tests/).
 
-```bash
-./arkcompiler/runtime_core/libabckit/scripts/self-check.sh --dir=/path/to/standalone/root
-```
+### 5.1 Done definition
 
-### Generated test helpers
+- Requested behavior and error paths are implemented or documented as applicable.
+- Relevant build, tests, and formatting checks ran, or exact limitations are stated.
+- API, configuration, dependency, and output compatibility were assessed.
+- The diff contains no unrelated changes.
+- This guide and linked knowledge are synchronized.
 
-Some negative tests (nullptr / wrong ctx / mode / imm) are generated by scripts:
+If the build environment is unavailable, do not claim runtime work is complete. Report intended commands, expected outcomes, missing validation, reasons, and alternative review evidence. Never describe unexecuted checks as passed. Fix a failed check and rerun it; do not silently relabel failure as skipped.
 
-```bash
-cd arkcompiler/runtime_core/libabckit
-./scripts/manage_gen_tests.sh gen
-```
-
----
-
-## How to add a new feature (practical checklist)
-
-### A) Metadata API (inspect/modify pandasm)
-
-Use when the feature reads/writes: modules, namespaces, classes, functions, annotations, literals/values/types, names/visibility/attributes.
-
-1. **Add to public headers** — usually **include/libabckit/c/metadata_core.h**, or **extensions/js/metadata_js.h** / **extensions/arkts/metadata_arkts.h**.
-2. **Add dispatch implementation** — add **extern "C"** function in **src/metadata_*_impl.cpp**; do argument validation and dispatch by target (**IsDynamic(module->target)** or equivalent).
-3. **Implement dynamic and/or static backend** — **src/adapter_dynamic/** and/or **src/adapter_static/**.
-4. **Register in API table** — wire the function in the pointer table used by **AbckitGet*ApiImpl**; otherwise it is not reachable.
-5. **Add tests** — **tests/ut/**; consider generated negative tests (nullptr, wrong ctx/mode) if applicable.
-
-### B) Graph / IR / ISA feature (inspect/modify ark::compiler::Graph)
-
-Use when the feature reads/writes: basic blocks, instructions (create/replace/rewire), ISA-specific helpers (dynamic vs static).
-
-1. **Add to public headers** — **include/libabckit/c/ir_core.h** for graph APIs; **isa/isa_dynamic.h** or **isa/isa_static.h** for ISA helpers.
-2. **Implement** in **src/ir_impl.cpp** or **src/isa_*_impl.cpp**.
-3. If runtime-specific logic is needed, place it in the corresponding **adapter_dynamic/** or **adapter_static/** directory.
-4. **Add tests** under **tests/ut/ir_core/** or **tests/ut/isa/**.
-
----
-
-## Critical pitfalls / "do not do this"
-
-- **Do not** include both dynamic and static runtime headers in one `.cpp`. Use **adapter_dynamic/**, **adapter_static/**, and **wrappers/** patterns.
-- **Do not** expose internal struct layouts of `Abckit*` opaque types in public headers.
-- **Do not** skip last-error updates; keep error handling consistent.
-- **Remember API table wiring**: adding a function without wiring it into the API struct makes it unreachable.
-- **Graph roundtrip is not identity**: **graph → bytecode → graph** can differ due to cleanup/optimization passes.
-
----
-
-## Where to look for examples
-
-- End-to-end usage: **doc/mini_cookbook.md** (and **mini_cookbook_zh.md**)
-- Implementation architecture: **doc/implementation_description.md** (and **implementation_description_zh.md**)
-- Tests: **tests/ut/** (unit), **tests/clean_scenarios/**, **tests/scenarios/** (scenario/integration), **tests/null_args_tests/**, **tests/wrong_ctx_tests/** (generated negative)
-
----
-
-## Plugin usage (context)
-
-AbcKit can be used via the **abckit** executable by loading a plugin shared library. See **doc/how_to_build_and_test.md** (and `_zh`) for the **Entry(AbckitFile *file)** plugin entrypoint example.
+Final reports must include changed files, validation commands/results, compatibility effects, unverified items, and remaining risks.
