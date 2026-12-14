@@ -65,3 +65,8 @@ options:
   description: Specifies the entry points(ats files, legacy ets/sts files, classes, methods) that should never be stripped. '--strip-unused-skiplist=*' means all classes skipped. Allow single config text file(start with character `@`).
                i.e. '--strip-unused-skiplist={entry.ats,entryability/Myclass/,entryability/Myclass/func1}', '--strip-unused-skiplist=@entrylist.txt'.
 
+- name: transform-lib
+  type: std::string
+  description: transform lib file path
+  default: ""
+

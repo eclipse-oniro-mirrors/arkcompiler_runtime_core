@@ -13,10 +13,14 @@
 
 cmake_minimum_required(VERSION 3.10 FATAL_ERROR)
 
+# Test double for the hybrid AOP transform library, loaded by aop_util.cpp
+panda_add_library(aop_transform_test_lib SHARED data/aop/transform_lib.cpp)
+
 panda_add_gtest(
     NAME static_linker_tests
     SOURCES
         linker_test.cpp
+        aop_util_test.cpp
     LIBRARIES
         arklinker arkruntime arkassembler
     INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/assembler"
@@ -26,7 +30,18 @@ panda_add_gtest(
         "${CMAKE_CURRENT_BINARY_DIR}"
     DEPS_TARGETS
         arkstdlib
+        ark_link
+        aop_transform_test_lib
 )
+
+panda_target_compile_definitions(static_linker_tests PRIVATE
+    AOP_TRANSFORM_TEST_LIB_PATH="$<TARGET_FILE:aop_transform_test_lib>"
+)
+if (NOT CMAKE_CROSSCOMPILING)
+    panda_target_compile_definitions(static_linker_tests PRIVATE
+        ARK_LINK_BIN_PATH="$<TARGET_FILE:ark_link>"
+    )
+endif()
 
 file(COPY data DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
 
@@ -85,4 +100,4 @@ set(test_asm_files
 )
 
 add_custom_target(static_linker_tests_gen_abc DEPENDS ${test_asm_files})
-add_dependencies(static_linker_tests static_linker_tests_gen_abc arkruntime)
+add_dependencies(static_linker_tests static_linker_tests_gen_abc arkruntime ark_link aop_transform_test_lib)
