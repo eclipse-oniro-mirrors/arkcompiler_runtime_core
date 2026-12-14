@@ -267,14 +267,11 @@ TEST_F(GCStartupRestrainTest, DestroyDoesNotWaitForStartupExpiryTasks)
 {
     auto *runtime = Runtime::GetCurrent();
     runtime->PreZygoteFork();
-    runtime->PostZygoteFork();
-    GetEtsVM()->NotifyColdStartJustFinish();
-
-    // The 8 s expiry task is still pending in the wait list: the VM teardown releases it
-    // while stopping the GC instead of blocking in WaitBackgroundTasks until its expiry.
-    // The fixture destructor also calls Runtime::Destroy, which is a no-op afterwards
+    // Measure from before the fork so the interval covers the whole 8 s expiry deadline
     constexpr int64_t DESTROY_TIME_LIMIT_MS = 5000;
     auto start = std::chrono::steady_clock::now();
+    runtime->PostZygoteFork();
+    GetEtsVM()->NotifyColdStartJustFinish();
     Runtime::Destroy();
     auto elapsedMs =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
@@ -283,6 +280,24 @@ TEST_F(GCStartupRestrainTest, DestroyDoesNotWaitForStartupExpiryTasks)
 
     // The teardown must not start an extra startup collection through the released expiry
     // task while the VM is being finalized
+    EXPECT_EQ(GetStartupGcCount(), 0U);
+}
+
+TEST_F(GCStartupRestrainTest, DestroyRightAfterPostZygoteForkWithoutColdStartNotify)
+{
+    auto *runtime = Runtime::GetCurrent();
+    runtime->PreZygoteFork();
+    // No cold-start notification: both wait-list tasks are still pending at teardown.
+    // Measure from before the fork so the interval covers the whole 2 s fallback deadline:
+    // its natural expiry then cannot satisfy the limit when the fallback release is broken
+    constexpr int64_t DESTROY_TIME_LIMIT_MS = 1500;
+    auto start = std::chrono::steady_clock::now();
+    runtime->PostZygoteFork();
+    Runtime::Destroy();
+    auto elapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+
+    EXPECT_LT(elapsedMs, DESTROY_TIME_LIMIT_MS) << "Runtime::Destroy blocked for " << elapsedMs << " ms";
     EXPECT_EQ(GetStartupGcCount(), 0U);
 }
 
