@@ -87,7 +87,7 @@ export namespace arktest {
     * @FaAndStageModel
     */
     export function assertEQ<T1, T2>(value1: T1, value2: T2, comment?: string): void {
-        assertCommon(value1 === value2, "expected equality failed: '" + value1 + "' === '" + value2 + "'", comment);
+        assertCommon(value1 === (value2 as T1), "expected equality failed: '" + value1 + "' === '" + value2 + "'", comment);
     }
 
     /**
@@ -100,7 +100,7 @@ export namespace arktest {
     * @FaAndStageModel
     */
     export function assertNE<T1, T2>(value1: T1, value2: T2, comment?: string): void {
-        assertCommon(value1 !== value2, "expected non-equality failed: '" + value1 + "' !== '" + value2 + "'", comment);
+        assertCommon(value1 !== (value2 as T1), "expected non-equality failed: '" + value1 + "' !== '" + value2 + "'", comment);
     }
 
     /**

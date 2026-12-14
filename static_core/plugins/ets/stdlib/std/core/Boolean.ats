@@ -125,7 +125,7 @@ export final class Boolean extends Object implements Comparable<Boolean> {
      * @FaAndStageModel
      */
     public constructor(value: float) {
-        this.value = (value != 0.0 && !isNaN(value));
+        this.value = (value.toDouble()!= 0.0 && !isNaN(value));
     }
 
     /**
@@ -167,7 +167,7 @@ export final class Boolean extends Object implements Comparable<Boolean> {
         } else if (value instanceof Char) {
             this.value = value != c'\u0000';
         } else if (value instanceof Float) {
-            this.value = (value != 0.0 && !isNaN(value));
+            this.value = (value.toDouble()!= 0.0 && !isNaN(value));
         } else if (value instanceof Long) {
             this.value = value != 0;
         } else if (value instanceof Int) {

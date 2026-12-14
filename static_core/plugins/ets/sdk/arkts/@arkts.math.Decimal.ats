@@ -1415,7 +1415,7 @@ export class Decimal {
             s = Math.pow(Utils.toNumber(n), 1 / 3);
 
             // Rarely, e may be one less than the result exponent value.
-            e = Math.floor((e + 1) / 3) - ((e % 3 == (e < 0 ? -1 : 2)) ? 1 : 0);
+            e = Math.floor((e + 1) / 3) - ((e % 3 == (e < 0 ? -1.0 : 2.0)) ? 1 : 0);
 
             if (s == Infinity) {
                 n = '5e' + e;
@@ -2564,7 +2564,7 @@ export class Decimal {
             this.sign = 1;
         }
 
-        if (tv === ~~tv && tv < 1e7) {
+        if (tv === (~~tv).toDouble() && tv < 1e7) {
             let e: double;
             let i: double;
             for (e = 0, i = tv; i >= 10; i /= 10) {
@@ -2850,7 +2850,7 @@ export class Decimal {
             str = str.slice(0, k) + '.' + str.slice(k);
           }
           if (sd && (k = kIfSd) > 0) {
-            if (e + 1 === len) str += '.';
+            if (e + 1 === len.toDouble()) str += '.';
             str += Utils.getZeroString(k);
           }
         }
@@ -3319,7 +3319,7 @@ export class Decimal {
                 roundUp = roundUp || (significantDigits + 1 < xd.length ? xd[significantDigits + 1] != undefined : false);
                 roundUp = rm != undefined && rm < 4
                     ? roundUp && (rm === 0 || rm === (x.s < 0 ? 3 : 2))
-                    : i > k || i === k && (rm === 4 || roundUp || rm === 6 && (xd[significantDigits - 1] & 1) > 0 ||
+                    : i > k || i === k.toDouble() && (rm === 4 || roundUp || rm === 6 && (xd[significantDigits - 1] & 1) > 0 ||
                         rm === (x.s < 0 ? 8 : 7));
 
                 // ArkTs1.2's Array can't change length to bigger or negative.
@@ -3402,7 +3402,7 @@ class Utils {
     }
 
     public static checkInt32(i: double, min: int, max: double): void {
-        if (i !== ~~i || i < min || i > max) {
+        if (i !== (~~i).toDouble() || i < min || i > max) {
             throw Utils.createBusinessError(RANGE_ERROR_CODE,
                 `The value of "${i}" is out of range. It must be >= ${min} && <= ${max} . Received value is: ${i}`);
         }
@@ -3491,9 +3491,9 @@ class Utils {
                 // Is the rounding digits are 0, 99999, 49999 or 50000
                 r = rm < 4 && rd == 99999 || rm > 3 && rd == 49999 || rd == 50000 || rd == 0;
             } else {
-                r = (rm < 4 && rd + 1 == k || rm > 3 && rd + 1 == k / 2) &&
-                    ((di + 1 < d.length) ? (d[di + 1] / k / 100 | 0) : 0) == Math.pow(10, i - 2) - 1 ||
-                    (rd == k / 2 || rd == 0) && ((di + 1 < d.length) ? (d[di + 1] / k / 100 | 0) : 0) == 0;
+                r = (rm < 4 && rd + 1.0 == k || rm > 3 && rd + 1.0 == k / 2) &&
+                    ((di + 1 < d.length) ? (d[di + 1] / k / 100 | 0) : 0).toDouble() == Math.pow(10, i - 2) - 1 ||
+                    (rd.toDouble()== k / 2 || rd == 0) && ((di + 1 < d.length) ? (d[di + 1] / k / 100 | 0) : 0) == 0;
             }
         } else {
             if (i < 4) {
@@ -3506,9 +3506,9 @@ class Utils {
                 }
                 r = (repeating > 0 || rm < 4) && rd == 9999 || !repeating && rm > 3 && rd == 4999;
             } else {
-                r = ((repeating > 0 || rm < 4) && rd + 1 == k ||
-                    (!repeating && rm > 3) && rd + 1 == k / 2) &&
-                    (d[di + 1] / k / 1000 | 0) == Math.pow(10, i - 3) - 1;
+                r = ((repeating > 0 || rm < 4) && rd + 1.0 == k ||
+                    (!repeating && rm > 3) && rd + 1.0 == k / 2) &&
+                    (d[di + 1] / k / 1000 | 0).toDouble() == Math.pow(10, i - 3) - 1;
             }
         }
         return r;
@@ -3556,7 +3556,7 @@ class Utils {
             return def[0];
         }
         if (v != undefined) {
-            if (Math.floor(v) === v && v >= min && v <= max) {
+            if (Math.floor(v) === v.toDouble() && v >= min && v <= max) {
                 return v!;
             } else {
                 throw Utils.createBusinessError(RANGE_ERROR_CODE,

@@ -100,7 +100,7 @@ export class List<T> implements Iterable<T>, JsonReplacer {
         let element = iterator.next();
         let currentNode: ListNode<T> | undefined = this.buffer.head
         while (!element.done && currentNode !== undefined) {
-            if (currentNode!.element !== element.value!) {
+            if (currentNode!.element !== element.value) {
                 return false;
             }
 

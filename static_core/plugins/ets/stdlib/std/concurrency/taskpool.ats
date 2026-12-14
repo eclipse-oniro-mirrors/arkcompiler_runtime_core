@@ -1432,7 +1432,7 @@ export namespace taskpool {
             if (executionRecord === undefined) {
                 throw new Error("taskpool:: missing execution record");
             }
-            if (this.state.compareAndSwap(State.WAITING, State.RUNNING) == State.CANCELED) {
+            if (this.state.compareAndSwap(State.WAITING, State.RUNNING) == State.CANCELED.valueOf()) {
                 this.notifyDependencies();
                 this.removeTaskRegistryReference(executionRecord);
                 this.tryTriggerAsyncRunnerAndGroup();
@@ -1706,7 +1706,7 @@ export namespace taskpool {
             this.priority = priority;
             while(true) {
                 let curState = this.state.load();
-                if (curState == State.CANCELED) {
+                if (curState == State.CANCELED.valueOf()) {
                     break;
                 }
                 if (this.state.compareAndSwap(curState, InternalState.WAITING) == curState) {
@@ -2114,9 +2114,9 @@ export namespace taskpool {
          * @returns true if state transition succeeded, false otherwise
          */
         tryTransitionToTimeout(): boolean {
-            return this.state.compareAndSwap(InternalState.NOT_FOUND, InternalState.TIMEOUT) == InternalState.NOT_FOUND ||
-                   this.state.compareAndSwap(InternalState.WAITING, InternalState.TIMEOUT) == InternalState.WAITING ||
-                   this.state.compareAndSwap(InternalState.RUNNING, InternalState.TIMEOUT) == InternalState.RUNNING;
+            return this.state.compareAndSwap(InternalState.NOT_FOUND, InternalState.TIMEOUT) == InternalState.NOT_FOUND.valueOf() ||
+                   this.state.compareAndSwap(InternalState.WAITING, InternalState.TIMEOUT) == InternalState.WAITING.valueOf() ||
+                   this.state.compareAndSwap(InternalState.RUNNING, InternalState.TIMEOUT) == InternalState.RUNNING.valueOf();
         }
 
         /// id of group which contains the task, 0 means the task is not part of any group
@@ -2789,7 +2789,7 @@ export namespace taskpool {
                 if (this.impl.isRunning) {
                     while(true) {
                         let curState = InternalTask.of(task).state.load();
-                        if (curState == State.CANCELED) {
+                        if (curState == State.CANCELED.valueOf()) {
                             break;
                         }
                         if (InternalTask.of(task).state.compareAndSwap(curState, InternalState.WAITING) == curState) {
@@ -3013,7 +3013,7 @@ export namespace taskpool {
                     // If waitingCapacity == 0, treat it's waitingQueue's length as unlimited. Task is added to tail.
                     while(true) {
                         let curState = InternalTask.of(task).state.load();
-                        if (curState == State.CANCELED) {
+                        if (curState == State.CANCELED.valueOf()) {
                             break;
                         }
                         if (InternalTask.of(task).state.compareAndSwap(curState, InternalState.WAITING) == curState) {
@@ -3377,7 +3377,7 @@ export namespace taskpool {
         }
         let groupCancelPromise: Promise<Array<Any>> | undefined = undefined;
         ConcurrencyHelpers.lockGuard(groupState.controlMutex, () => {
-            if (groupState.state_.compareAndSwap(InternalState.NOT_FOUND, InternalState.WAITING) != InternalState.NOT_FOUND) {
+            if (groupState.state_.compareAndSwap(InternalState.NOT_FOUND, InternalState.WAITING) != InternalState.NOT_FOUND.valueOf()) {
                 throw new Error(
                     TASKPOOL_ERROR_TASK_NOT_EXECUTED_GROUP,
                     "taskpool:: the taskGroup cannot be executed again, taskGroup cannot be set timeout"
@@ -3505,7 +3505,7 @@ export namespace taskpool {
         internalTask.isSubmitted = true;
         while(true) {
             let curState = internalTask.state.load();
-            if (curState == State.CANCELED) {
+            if (curState == State.CANCELED.valueOf()) {
                 break;
             }
             if (internalTask.state.compareAndSwap(curState, InternalState.DELAYED) == curState) {
@@ -3630,14 +3630,14 @@ export namespace taskpool {
             }
             while(true) {
                 let curState = internalTask.state.load();
-                if (curState == InternalState.CANCELED) {
+                if (curState == InternalState.CANCELED.valueOf()) {
                     retireCanceledDelayedExecutions(task, delayedExecutions, true);
                     return;
                 }
-                if (curState == InternalState.NOT_FOUND && delayedExecutions.length == 0) {
+                if (curState == InternalState.NOT_FOUND.valueOf() && delayedExecutions.length == 0) {
                     throw new Error(TASKPOOL_ERROR_TASK_NOT_EXECUTED_TASK, "taskpool:: task is not executed or has been executed");
                 }
-                if (curState == InternalState.FINISHED && delayedExecutions.length == 0) {
+                if (curState == InternalState.FINISHED.valueOf() && delayedExecutions.length == 0) {
                     if (internalTask.seqId.load() != 0) {
                         throw new Error(TASKPOOL_ERROR_SEQ_RUNNER_TASK_EXECUTED, "taskpool:: sequenceRunner task has been executed");
                     }

@@ -96,7 +96,7 @@ export class Method extends Object {
             throw new Error("receiver may be null only for static/ctor methods")
         }
         const thisType = this.getType()
-        if (thisType.getParametersNum() != args.length) {
+        if (thisType.getParametersNum() != args.length.toLong()) {
             throw new Error("arguments length mismatch " + thisType.getParametersNum() + " != " + args.length)
         }
         let convertedArgs: FixedArray<Any> = new FixedArray<Any>(args.length, undefined)

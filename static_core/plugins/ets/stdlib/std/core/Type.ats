@@ -2746,7 +2746,7 @@ export final class ClassType extends Type {
         for (let i = 0; i < ctorNum; i++) {
             const c = this.getConstructor(i)
             const ct = c.getType()
-            if (ct.getParametersNum() == args.length) {
+            if (ct.getParametersNum() == args.length.toLong()) {
                 let ok = true
                 for (let arg = 0; arg < args.length; arg++) {
                     if (!ct.getParameter(arg).getType().assignableFrom(argTypes[arg])) {
@@ -3566,7 +3566,7 @@ export final class LambdaType extends FunctionType {
         const paramsNum = this.getParametersNum()
         for (let i = 0; i < paramsNum; ++i) {
             sb.append(this.getParameter(i).toString())
-            if (i != paramsNum - 1) {
+            if (i.toLong()!= paramsNum - 1) {
                 sb.append(", ")
             }
         }
@@ -3696,7 +3696,7 @@ export final class MethodType extends FunctionType {
         }
         for (let i = 0; i < paramsNum; ++i) {
             sb.append(this.getParameter(i).toString())
-            if (i != paramsNum - 1) {
+            if (i.toLong()!= paramsNum - 1) {
                 sb.append(", ")
             }
         }

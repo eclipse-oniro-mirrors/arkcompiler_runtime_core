@@ -586,7 +586,7 @@ export final class ClassValue extends reflect.Value {
             res.append(f.getName())
             res.append(": ")
             res.append(fv.toPrint(depth - 1))
-            if (i != fnum - 1) {
+            if (i.toLong()!= fnum - 1) {
                 res.append(", ")
             }
         }
@@ -714,7 +714,7 @@ export final class ArrayValue extends reflect.Value {
         let res = new StringBuilder("[")
         for (let i = 0; i < len; i++) {
             res.append(this.getElement(i).toPrint(depth - 1))
-            if (i != len - 1) {
+            if (i.toLong()!= len - 1) {
                 res.append(", ")
             }
         }
@@ -730,7 +730,7 @@ export final class ArrayValue extends reflect.Value {
         let res = new StringBuilder()
         for (let i = 0; i < len; i++) {
             res.append(this.getElement(i).toString())
-            if (i != len - 1) {
+            if (i.toLong()!= len - 1) {
                 res.append(",")
             }
         }

@@ -359,7 +359,7 @@ export final class Promise<out T> implements PromiseLike<T> {
                     (value: Awaited<U>): void => {
                         values[idx] = value;
                         const oldValue = Atomics.add(resolvedCnt, 0, 1);
-                        if (oldValue + 1 === promises.length) {
+                        if (oldValue + 1 === promises.length.toLong()) {
                             resolve(values);
                         }
                     },

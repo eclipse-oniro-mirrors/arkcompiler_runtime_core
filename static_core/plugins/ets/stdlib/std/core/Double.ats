@@ -801,7 +801,7 @@ export final class Double extends Floating implements Comparable<Double> {
      * @FaAndStageModel
      */
     public static parseInt(s: String, r: int): double {
-        if ((r < 2 || r > 36) && r != 0.0) {
+        if ((r < 2 || r > 36) && r.toDouble()!= 0.0) {
             return NaN;
         } else {
             return Double.parseIntCore(s, r);
