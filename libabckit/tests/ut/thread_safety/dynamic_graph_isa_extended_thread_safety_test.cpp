@@ -27,6 +27,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include "securec.h"
 
 #include "helpers/helpers.h"
 #include "helpers/helpers_runtime.h"
@@ -487,7 +488,7 @@ TEST_F(LibAbcKitDynamicThreadSafetyTest, DynamicIsaPublicTableHasAll199Entries)
     const auto *tableBytes = reinterpret_cast<const unsigned char *>(g_dynG);
     for (size_t slotIndex = 0; slotIndex < 199U; ++slotIndex) {
         DynamicIsaApiSlot slot = nullptr;
-        std::memcpy(&slot, tableBytes + slotIndex * sizeof(slot), sizeof(slot));
+        ASSERT_EQ(memcpy_s(&slot, sizeof(slot), tableBytes + slotIndex * sizeof(slot), sizeof(slot)), EOK);
         EXPECT_NE(slot, nullptr) << "Dynamic ISA API slot " << slotIndex << " is not initialized";
     }
 }
