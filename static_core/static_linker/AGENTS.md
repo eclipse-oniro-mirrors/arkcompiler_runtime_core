@@ -18,6 +18,7 @@ Main capabilities:
 - **TryDelete**: Entry-point–based stripping of unused code when **strip-unused** is enabled (**entryNames** / **allFileIsEntry**).
 - **Layout & patch**: Compute final layout; **CodePatcher** rewrites bytecode (string IDs, literal array IDs, indexed refs) to point into the merged container; line number program deduplication and debug info updates.
 - **Config**: **stripDebugInfo**, **partial** / **remainsPartial** class sets, **entryNames**, **allFileIsEntry**. CLI options come from **options.yaml** (generated **link_options.h**).
+- **Hybrid AOP transform**: when **transform-lib** is set, **ark_link** skips the link pipeline and hands the two input `.abc` files to the `TransformHybrid` symbol of the given library (**aop_util.h** / **aop_util.cpp**).
 
 Artifacts: **libarklinker** (shared/static library) and **ark_link** (executable). The executable supports `@file` list inputs and writes errors to stderr; **--show-stats** prints timing and item counts.
 
@@ -52,7 +53,8 @@ Key data structures:
 
 - **linker.h** — **Config**, **DefaultConfig()**, **Result**, **Link(conf, output, input)**. Namespace **ark::static_linker**.
 - **linker.cpp** — **Link()** implementation: creates **Context**, runs Read → Merge → Parse → TryDelete → ComputeLayout → Patch → Write; fills **Result.stats.elapsed** and **Result.stats** (items, classes, code, debug, deduplicatedForeigners); **operator<<(Result::Stats)**.
-- **link.cpp** — **ark_link** main: **PandArgParser** + **Options** (from **options.yaml**); **CollectAbcFiles** (expand `@file`); **ReadDependenciesFromConfig** (strip-unused, entry list); builds **Config** and calls **Link**; prints errors and optional stats.
+- **link.cpp** — **ark_link** main: **PandArgParser** + **Options** (from **options.yaml**); **CollectAbcFiles** (expand `@file`); **ReadDependenciesFromConfig** (strip-unused, entry list); builds **Config** and calls **Link**; prints errors and optional stats. When **transform-lib** is set, **TransformLib** delegates to **AopUtil::AopTransform** instead of linking.
+- **aop_util.h / aop_util.cpp** — **AopUtil** (library suffix check, `TransformHybrid` symbol lookup through `ark::os::library_loader`, transform invocation), **FileSuffix**, **EMPTY_AOP_ABC_PATH**.
 
 ### Context and patching
 
@@ -63,15 +65,16 @@ Key data structures:
 
 ### Build and options
 
-- **CMakeLists.txt** — **panda_add_library(arklinker)** (linker.cpp, linker_context.cpp, linker_context_misc.cpp, linker_code_parser_context.cpp); **panda_add_executable(ark_link**, link.cpp); **panda_gen_options(ark_link**, options.yaml → link_options.h); test subdir.
+- **CMakeLists.txt** — **panda_add_library(arklinker)** (aop_util.cpp, linker.cpp, linker_context.cpp, linker_context_misc.cpp, linker_code_parser_context.cpp); **panda_add_executable(ark_link**, link.cpp); **panda_gen_options(ark_link**, options.yaml → link_options.h); test subdir.
 - **BUILD.gn** — **arklinker** (shared), **arklinker_static**, **ark_link** executable; **ark_gen_file("link_options_h")**; **group("static_linker")**.
-- **options.yaml** — **log-level**, **output**, **partial-classes**, **remains-partial-classes**, **show-stats**, **strip-debug-info**, **strip-unused**, **strip-unused-skiplist**. Namespace **ark::static_linker**; generates **generated/link_options.h** (e.g. **Options** class).
+- **options.yaml** — **log-level**, **output**, **partial-classes**, **remains-partial-classes**, **show-stats**, **strip-debug-info**, **strip-unused**, **strip-unused-skiplist**, **transform-lib**. Namespace **ark::static_linker**; generates **generated/link_options.h** (e.g. **Options** class).
 
 ### Tests
 
 - **tests/linker_test.cpp** — GTest: **TestSingle** (single .abc: build from .pa, link, optionally run with **ExecPanda**, compare to .gold); **TestMultiple** (multiple .abc with permutations, optional dedup stats); tests for hello_world, lit_array, exceptions, foreign method/field (and bad/overloaded/dedup variants), unresolved_global, lnp_dedup, strip-debug-info, **ReprValueItem** / **ReprArrayValueItem**, loop superclass (if **TEST_STATIC_LINKER_WITH_STS**).
-- **tests/CMakeLists.txt** — **panda_add_gtest(static_linker_tests)**; **arklinker**, **arkruntime**, **arkassembler**; copy **data** to binary dir; list of .pa / .gold for gen.
-- **tests/data/** — **single/** (e.g. hello_world.pa/.gold, lit_array, exceptions, lnp_dedup, unresolved_global); **multi/** (e.g. fmethod, ffield, dedup_field, dedup_method, bad_*, ffield_overloaded, fmethod_overloaded*, out.gold).
+- **tests/aop_util_test.cpp** — GTest: **AopUtil** (suffix checks, **TransformHybrid** lookup and invocation through the test transform library, transform failure) and the **ark_link --transform-lib** command line (two input files, **EMPTY_AOP_ABC_PATH**, exit codes). Library and symbol loading failures are not covered.
+- **tests/CMakeLists.txt** — **panda_add_gtest(static_linker_tests)**; **arklinker**, **arkruntime**, **arkassembler**; **aop_transform_test_lib** (shared test transform library) and **ark_link** as dependencies; copy **data** to binary dir; list of .pa / .gold for gen.
+- **tests/data/** — **single/** (e.g. hello_world.pa/.gold, lit_array, exceptions, lnp_dedup, unresolved_global); **multi/** (e.g. fmethod, ffield, dedup_field, dedup_method, bad_*, ffield_overloaded, fmethod_overloaded*, out.gold); **aop/transform_lib.cpp** (test transform library: records the two arguments to `aop_transform_record.txt`, returns 1 for a static abc file named `fail.abc`).
 
 ---
 

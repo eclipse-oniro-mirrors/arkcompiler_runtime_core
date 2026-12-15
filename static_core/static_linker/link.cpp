@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -20,6 +20,7 @@
 #include "libarkbase/utils/logger.h"
 #include "generated/link_options.h"
 
+#include "aop_util.h"
 #include "linker.h"
 
 namespace {
@@ -133,6 +134,27 @@ bool ReadDependenciesFromConfig(const ark::static_linker::Options &options, ark:
 
 }  // namespace
 
+const int AOP_ABC_FILE_NUM = 2;
+
+int TransformLib(ark::static_linker::Options &options, std::vector<std::string> &abcFiles)
+{
+    if (abcFiles.size() != AOP_ABC_FILE_NUM) {
+        std::cerr << "transformLib file should include two file." << std::endl;
+        return 1;
+    }
+    std::string dynamicAbcFile = (abcFiles[0] == ark::static_linker::EMPTY_AOP_ABC_PATH) ? "" : abcFiles[0];
+    std::string staticAbcFile = (abcFiles[1] == ark::static_linker::EMPTY_AOP_ABC_PATH) ? "" : abcFiles[1];
+    bool res = ark::static_linker::AopUtil::AopTransform(options.GetTransformLib(), dynamicAbcFile, staticAbcFile);
+    return res ? 0 : 1;
+}
+
+void InitLog(ark::static_linker::Options &options)
+{
+    ark::Logger::InitializeStdLogging(
+        ark::Logger::LevelFromString(options.GetLogLevel()),
+        ark::Logger::ComponentMask().set(ark::Logger::Component::STATIC_LINKER).set(ark::Logger::Component::PANDAFILE));
+}
+
 int main(int argc, const char *argv[])
 {
     ark::PandArgParser paParser;
@@ -144,9 +166,7 @@ int main(int argc, const char *argv[])
         return PrintHelp(paParser);
     }
 
-    ark::Logger::InitializeStdLogging(
-        ark::Logger::LevelFromString(options.GetLogLevel()),
-        ark::Logger::ComponentMask().set(ark::Logger::Component::STATIC_LINKER).set(ark::Logger::Component::PANDAFILE));
+    InitLog(options);
 
     const auto files = paParser.GetRemainder();
     std::vector<std::string> abcFiles;
@@ -156,6 +176,10 @@ int main(int argc, const char *argv[])
     if (abcFiles.empty()) {
         std::cerr << "must have at least one file" << std::endl;
         return PrintHelp(paParser);
+    }
+
+    if (!options.GetTransformLib().empty()) {
+        return TransformLib(options, abcFiles);
     }
 
     if (options.GetOutput().empty()) {

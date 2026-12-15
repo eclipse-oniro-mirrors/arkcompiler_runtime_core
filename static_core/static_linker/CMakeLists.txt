@@ -15,6 +15,7 @@ cmake_minimum_required(VERSION 3.10 FATAL_ERROR)
 project(linker CXX)
 
 set(SOURCES
+    aop_util.cpp
     linker.cpp
     linker_context.cpp
     linker_context_misc.cpp

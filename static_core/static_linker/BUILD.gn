@@ -25,6 +25,7 @@ config("arklinker_public_config") {
 }
 
 arklinker_sources = [
+  "aop_util.cpp",
   "linker.cpp",
   "linker_code_parser_context.cpp",
   "linker_context.cpp",
