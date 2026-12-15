@@ -61,12 +61,22 @@ enum class PackageReadResult {
     NO_ABC_ENTRY,  ///< The package is readable, but carries no abc entry (a native-only patch).
 };
 
+#if defined(PANDA_TEST_ABC_PACKAGE)
+/**
+ * @brief Test-build package loader, compiled into test builds only.
+ *
+ * Production builds read packages through the foundation extractor; without it they have no
+ * package consumer. The loader locates and maps the entry without consistency validation.
+ */
+PackageReadResult ReadPackageAbcByBuiltin(const std::string &packagePath, const std::string &entryName,
+                                          const std::string &openedAs, std::unique_ptr<const panda_file::File> &outPf);
+#endif
+
 /**
  * @brief Read the abc entry of a package into `outPf`, opening it under the derived path.
  *
- * Entry-reading style follows the format rules: a `.hsp` is looked up by its derived-path entry
- * without an integrity check, any other package by the fixed entry name with the check (both
- * established by the loader; see `PACKAGE_ABC_ENTRY`).
+ * The production reading goes through the foundation extractor, which owns the validation;
+ * a `.hsp` is looked up by its derived-path entry, any other package by the fixed entry name.
  *
  * The mapping of the outcomes is the caller's: the loader treats both failures as load errors
  * (an exception for OPEN_FAILED, a null return for NO_ABC_ENTRY), cold reload treats
