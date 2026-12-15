@@ -34,6 +34,10 @@
 #include <unistd.h>
 #include <memory>
 
+#ifdef PANDA_OHOS_USE_INNER_HILOG
+#include <hilog/log.h>
+#endif
+
 #include "paoc.h"
 #include "paoc_validation.h"
 #ifdef PANDA_LLVM_AOT
@@ -45,6 +49,36 @@ using namespace ark::compiler;  // NOLINT(*-build-using-namespace)
 namespace ark::paoc {
 
 using FilePtr = std::unique_ptr<FILE, int (*)(FILE *)>;
+
+#ifdef PANDA_OHOS_USE_INNER_HILOG
+static int PaocLogPrint([[maybe_unused]] int id, int level, const char *component, [[maybe_unused]] const char *fmt,
+                        const char *message)
+{
+    constexpr unsigned int ARK_DOMAIN = 0xD003F00;
+    constexpr auto TAG = "ArkAot";
+    constexpr OHOS::HiviewDFX::HiLogLabel LABEL = {LOG_CORE, ARK_DOMAIN, TAG};
+    switch (level) {
+        case ark::Logger::PandaLog2MobileLog::DEBUG:
+            OHOS::HiviewDFX::HiLog::Debug(LABEL, "%{public}s: %{public}s", component, message);
+            return 0;
+        case ark::Logger::PandaLog2MobileLog::INFO:
+            OHOS::HiviewDFX::HiLog::Info(LABEL, "%{public}s: %{public}s", component, message);
+            return 0;
+        case ark::Logger::PandaLog2MobileLog::ERROR:
+            OHOS::HiviewDFX::HiLog::Error(LABEL, "%{public}s: %{public}s", component, message);
+            return 0;
+        case ark::Logger::PandaLog2MobileLog::FATAL:
+            OHOS::HiviewDFX::HiLog::Fatal(LABEL, "%{public}s: %{public}s", component, message);
+            return 0;
+        case ark::Logger::PandaLog2MobileLog::WARN:
+            OHOS::HiviewDFX::HiLog::Warn(LABEL, "%{public}s: %{public}s", component, message);
+            return 0;
+        default:
+            OHOS::HiviewDFX::HiLog::Info(LABEL, "%{public}s: %{public}s", component, message);
+            return 0;
+    }
+}
+#endif
 
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define LOG_PAOC(level) LOG(level, COMPILER) << "PAOC: "
@@ -125,6 +159,9 @@ public:
             return -1;
         }
         Logger::Initialize(loggerOptions);
+#ifdef PANDA_OHOS_USE_INNER_HILOG
+        Logger::SetMobileLogPrintEntryPointByPtr(reinterpret_cast<void *>(PaocLogPrint));
+#endif
 
         if (paoc_->runtimeOptions_->IsVersion()) {
             ark::PrintPandaVersion();
@@ -139,15 +176,7 @@ public:
             return -1;
         }
 
-        const std::string parentDir = os::GetParentDir(paoc_->paocOptions_->GetPaocOutput());
-        if (!os::IsDirExists(parentDir) && !paoc_->paocOptions_->GetPaocZipPandaFile().empty()) {
-            os::CreateDirectories(parentDir);
-        }
-
-        if (!os::IsDirExists(parentDir)) {
-            std::cerr << "Error: directory for output file \"" << paoc_->paocOptions_->GetPaocOutput()
-                      << "\" doesn't exist "
-                      << "\n";
+        if (ValidateOutputDirectory() != 0) {
             return -1;
         }
         if (InitRuntime() != 0 || InitCompiler() != 0 ||
@@ -163,6 +192,21 @@ public:
     }
 
 private:
+    int ValidateOutputDirectory()
+    {
+        const std::string parentDir = os::GetParentDir(paoc_->paocOptions_->GetPaocOutput());
+        if (!os::IsDirExists(parentDir) && !paoc_->paocOptions_->GetPaocZipPandaFile().empty()) {
+            os::CreateDirectories(parentDir);
+        }
+        if (!os::IsDirExists(parentDir)) {
+            std::cerr << "Error: directory for output file \"" << paoc_->paocOptions_->GetPaocOutput()
+                      << "\" doesn't exist "
+                      << "\n";
+            return -1;
+        }
+        return 0;
+    }
+
     bool ValidatePaocOptions()
     {
         auto error = paoc_->paocOptions_->Validate();
@@ -411,13 +455,17 @@ int Paoc::Run(const ark::Span<const char *> &args)
     pltData_ = allocator->New<compiler::SharedPltData>();
 
     if (!LoadPandaFiles()) {
-        LOG_PAOC(FATAL) << "Can not load panda files";
+        LOG_PAOC(ERROR) << "Can not load required panda files";
+        Clear(allocator);
+        return 1;
     }
     if (!TryLoadAotProfile()) {
         LOG_PAOC(ERROR) << "Can not load AOT profile";
         if (paocOptions_->IsPaocUseProfileForce() || IsProfileGuidedCompilation()) {
-            LOG_PAOC(FATAL) << "Can not continue execution without a valid profiling file, since "
+            LOG_PAOC(ERROR) << "Can not continue execution without a valid profiling file, since "
                                "'--paoc-use-profile:force' or '--paoc-compilation-policy=profile-guided' is set.";
+            Clear(allocator);
+            return 1;
         }
     }
     LOG_PAOC(INFO) << "Compilation policy: " << paocOptions_->GetPaocCompilationPolicy();

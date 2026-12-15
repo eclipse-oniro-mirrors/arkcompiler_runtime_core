@@ -161,4 +161,4 @@ options:
     - name: force
       type: bool
       default: false
-      description: Crash if profiling file is missing or broken
+      description: Fail compilation if the AOT profile cannot be loaded

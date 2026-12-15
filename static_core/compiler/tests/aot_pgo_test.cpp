@@ -627,13 +627,15 @@ TEST_F(AotPgoPaocLocationTest, AotPgoPaocMethodsFromProfileBrokenProfileFails)
 
         res = Exec(GetPaocFile(), "--paoc-panda-files", pandaFile.GetFileName(), "--paoc-compilation-policy=default",
                    profileArg + ",force", "--gc-type=epsilon", "--paoc-output", aotFile.GetFileName());
-        ASSERT_FALSE(res) << "force must reject an unusable profile under the default policy";
+        ASSERT_TRUE(res) << res.Error().ToString();
+        ASSERT_EQ(res.Value(), 1) << "force must reject an unusable profile under the default policy";
 
         // profile-guided requires a usable profile even without force; it cannot fall back to default.
         res = Exec(GetPaocFile(), "--paoc-panda-files", pandaFile.GetFileName(),
                    "--paoc-compilation-policy=profile-guided", profileArg, "--gc-type=epsilon", "--paoc-output",
                    aotFile.GetFileName());
-        ASSERT_FALSE(res) << "profile-guided must reject an unusable profile without force";
+        ASSERT_TRUE(res) << res.Error().ToString();
+        ASSERT_EQ(res.Value(), 1) << "profile-guided must reject an unusable profile without force";
     }
 }
 

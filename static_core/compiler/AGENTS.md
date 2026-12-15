@@ -54,6 +54,7 @@ In the plan, state the matched scenario, documents read, and constraints found.
 - Do not use compiler gtests alone to prove runtime workflow correctness; JIT/OSR/AOT/LLVM AOT each require matching runtime evidence.
 - Do not treat offline `paoc`/`jit`/`osr`/`llvm` mode evidence as proof that runtime selection, install, transition, or fallback behavior is correct.
 - Do not weaken diagnostics such as dumps, logs, events, aotdump, or aptool to make tests pass.
+- On HILOG-enabled OHOS device builds, `ark_aot` registers a mobile-log callback after Logger initialization, forwarding Logger output with the `ArkAot` tag while preserving level/component filtering.
 - Do not carry raw object pointers across GC, safepoints, runtime calls, deopt, OSR, bridges, or generated fastpaths unless root/`SaveState` visibility is proven.
 
 Ask before:
