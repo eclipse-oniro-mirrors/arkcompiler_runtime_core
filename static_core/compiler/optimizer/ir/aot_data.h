@@ -82,6 +82,16 @@ class SharedSlowPathData : public SharedStubTable {};
 
 class SharedPltData : public SharedStubTable {};
 
+// Default stub registry objects for AotData users that never register stub
+// copies (the LLVM backend constructs AotData for slot-id lookups and
+// inline-candidate graphs, and emits its own IR-level slow paths), following
+// Graph::GetDefaultRuntime. The returned objects are never written, so
+// sharing them across threads is safe.
+/// Get default slow-path stub registry object
+SharedSlowPathData *GetDefaultSlowPathData();
+/// Get default PLT stub registry object
+SharedPltData *GetDefaultPltData();
+
 class AotData {
     static constexpr uintptr_t INVALID_ADDRESS = std::numeric_limits<uintptr_t>::max();
     using AddressType = uintptr_t;
@@ -97,23 +107,17 @@ public:
         uint64_t *intfInlineCacheIndex;
         std::array<std::map<std::pair<const File *, uint32_t>, std::pair<int32_t, bool>> *, 4U> mapArgs32;
         std::array<std::map<std::pair<const File *, uint64_t>, int32_t> *, 2U> mapArgs64;
+        // Stub-sharing registries, backend-specific: the ark encoder needs
+        // both (slow-path and PLT stub reuse), while the LLVM backend emits
+        // its own IR-level slow paths and never dereferences them. Paoc owns
+        // one pair for the whole run and passes it here; the LLVM backend
+        // passes the read-only pair from GetDefaultSlowPathData()/
+        // GetDefaultPltData(). Passing null is a caller contract violation.
+        SharedSlowPathData *slowPathData;
+        SharedPltData *pltData;
     };
 
     explicit AotData(const AotDataArgs &args);
-
-    // Stub-sharing registries are backend-specific: the ark encoder needs both
-    // (slow-path and PLT stub reuse), while the LLVM backend emits its own
-    // IR-level slow paths and never dereferences them. They are therefore not
-    // part of AotDataArgs; the ark path (paoc) injects them right after
-    // construction and the accessors below ASSERT they are set.
-    void SetSharedSlowPathData(SharedSlowPathData *data)
-    {
-        slowPathData_ = data;
-    }
-    void SetPltData(SharedPltData *data)
-    {
-        pltData_ = data;
-    }
 
     intptr_t GetEpTableOffset() const;
     intptr_t GetEntrypointOffset(uint64_t pc, int32_t slotId) const;

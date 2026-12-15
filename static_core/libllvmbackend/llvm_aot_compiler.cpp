@@ -795,6 +795,8 @@ llvm::Expected<compiler::Graph *> LLVMAotCompiler::CreateGraph(ArenaAllocator &a
     graph->SetLanguage(sourceLang);
 
     uintptr_t codeAddress = aotBuilder_->GetCurrentCodeAddress();
+    // Inline-candidate graphs never register shared stub copies; the default
+    // read-only registries satisfy AotData's non-null construction contract.
     auto aotData = graph->GetAllocator()->New<compiler::AotData>(
         compiler::AotData::AotDataArgs {method.GetPandaFile(),
                                         graph,
@@ -802,7 +804,9 @@ llvm::Expected<compiler::Graph *> LLVMAotCompiler::CreateGraph(ArenaAllocator &a
                                         aotBuilder_->GetIntfInlineCacheIndex(),
                                         {aotBuilder_->GetGotPlt(), aotBuilder_->GetGotVirtIndexes(),
                                          aotBuilder_->GetGotClass(), aotBuilder_->GetGotString()},
-                                        {aotBuilder_->GetGotIntfInlineCache(), aotBuilder_->GetGotCommon()}});
+                                        {aotBuilder_->GetGotIntfInlineCache(), aotBuilder_->GetGotCommon()},
+                                        compiler::GetDefaultSlowPathData(),
+                                        compiler::GetDefaultPltData()});
 
     aotData->SetUseCha(true);
     aotData->SetIsLLVMAotMode(true);

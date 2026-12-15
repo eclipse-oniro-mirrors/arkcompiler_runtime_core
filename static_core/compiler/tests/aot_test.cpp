@@ -459,20 +459,29 @@ public:
         EXPECT_EQ(mini[EI_MAG3], ELFMAG3);
         EXPECT_EQ(mini[EI_CLASS], ELFCLASS64);
         // Structural layout of the mini debug ELF (must match MakeMiniDebugData):
-        // one executable image for the target arch, a single PT_LOAD describing
-        // the code range, and five sections: null, .symtab, .strtab, .shstrtab
-        // and the code-range SHT_NOBITS section.
+        // a shared-object image for the target arch with no program headers,
+        // and five sections: null, the .text SHT_NOBITS mirror of the outer
+        // .an code range (same name, address and size — gdb binds the mini to
+        // the outer file through it), .strtab, .symtab and .shstrtab.
         auto *miniEhdr = reinterpret_cast<const Elf64_Ehdr *>(mini.data());
-        EXPECT_EQ(miniEhdr->e_type, ET_EXEC);
+        EXPECT_EQ(miniEhdr->e_type, ET_DYN);
         EXPECT_EQ(miniEhdr->e_machine, machine);
-        ASSERT_EQ(miniEhdr->e_phnum, 1);
+        ASSERT_EQ(miniEhdr->e_phnum, 0);
+        // The entry size must stay at sizeof(Elf64_Phdr): on-device symbol
+        // parsers validate it before they skip the empty program-header table.
+        EXPECT_EQ(miniEhdr->e_phentsize, 56U);
         constexpr uint16_t MINI_ELF_SHNUM = 5;
-        constexpr uint16_t MINI_ELF_SHSTRNDX = 3;
+        constexpr uint16_t MINI_ELF_SHSTRNDX = 4;
         ASSERT_EQ(miniEhdr->e_shnum, MINI_ELF_SHNUM);
         ASSERT_EQ(miniEhdr->e_shstrndx, MINI_ELF_SHSTRNDX);
-        const auto *miniPhdr = reinterpret_cast<const Elf64_Phdr *>(mini.data() + miniEhdr->e_phoff);
-        EXPECT_EQ(miniPhdr->p_type, PT_LOAD);
         const auto *miniSections = reinterpret_cast<const Elf64_Shdr *>(mini.data() + miniEhdr->e_shoff);
+        // The code-range mirror is section 1: NOBITS, alloc + exec, carrying
+        // the outer .text address and size.
+        ASSERT_EQ(miniSections[1].sh_type, SHT_NOBITS);
+        ASSERT_NE(miniSections[1].sh_flags & SHF_ALLOC, 0U);
+        ASSERT_NE(miniSections[1].sh_flags & SHF_EXECINSTR, 0U);
+        ASSERT_NE(miniSections[1].sh_addr, 0U);
+        ASSERT_NE(miniSections[1].sh_size, 0U);
         const Elf64_Shdr *symtab = nullptr;
         for (uint16_t i = 0; i < miniEhdr->e_shnum; i++) {
             if (miniSections[i].sh_type == SHT_SYMTAB) {
@@ -2058,7 +2067,9 @@ TEST_F(AotTest, AotDataSlotLookupsWorkWithoutGraph)
         0,
         aotBuilder.GetIntfInlineCacheIndex(),
         {aotBuilder.GetGotPlt(), aotBuilder.GetGotVirtIndexes(), aotBuilder.GetGotClass(), aotBuilder.GetGotString()},
-        {aotBuilder.GetGotIntfInlineCache(), aotBuilder.GetGotCommon()}});
+        {aotBuilder.GetGotIntfInlineCache(), aotBuilder.GetGotCommon()},
+        GetDefaultSlowPathData(),
+        GetDefaultPltData()});
     // Interface lookups pass file index 0, equal to INVALID_FILE_INDEX, so
     // they resolve against the AotData's own panda file without a graph.
     constexpr uint32_t ID = 0x10U;

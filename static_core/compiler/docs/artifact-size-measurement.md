@@ -20,5 +20,4 @@ section-growth numbers) MUST pass this checklist before its numbers are cited:
 
 Precedent: a comparison window mis-aligned by 16 bytes (missing `CodePrefix`) once undercounted duplicate method
 entities ~70x and nearly rejected a viable optimization; the same class of error also occurred in a first-pass
-script and was caught by invariant checking. Full case and checklist:
-`ark_aot_compact_size_reduction_glm53_0828.md` appendix "产物体积测量规范（交叉验证清单）".
+script and was caught by invariant checking.

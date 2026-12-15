@@ -67,7 +67,9 @@ public:
                                                     aotBuilder.GetIntfInlineCacheIndex(),
                                                     {aotBuilder.GetGotPlt(), aotBuilder.GetGotVirtIndexes(),
                                                      aotBuilder.GetGotClass(), aotBuilder.GetGotString()},
-                                                    {aotBuilder.GetGotIntfInlineCache(), aotBuilder.GetGotCommon()}});
+                                                    {aotBuilder.GetGotIntfInlineCache(), aotBuilder.GetGotCommon()},
+                                                    compiler::GetDefaultSlowPathData(),
+                                                    compiler::GetDefaultPltData()});
                 aotData->SetUseCha(true);
                 graph->SetAotData(aotData);
             }
@@ -114,7 +116,9 @@ public:
                                                 aotBuilder.GetIntfInlineCacheIndex(),
                                                 {aotBuilder.GetGotPlt(), aotBuilder.GetGotVirtIndexes(),
                                                  aotBuilder.GetGotClass(), aotBuilder.GetGotString()},
-                                                {aotBuilder.GetGotIntfInlineCache(), aotBuilder.GetGotCommon()}});
+                                                {aotBuilder.GetGotIntfInlineCache(), aotBuilder.GetGotCommon()},
+                                                compiler::GetDefaultSlowPathData(),
+                                                compiler::GetDefaultPltData()});
             aotData->SetUseCha(true);
             graph->SetAotData(aotData);
         }

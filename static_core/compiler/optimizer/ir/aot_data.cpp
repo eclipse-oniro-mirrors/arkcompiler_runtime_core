@@ -17,9 +17,23 @@
 #include "code_info/code_info.h"
 
 namespace ark::compiler {
+SharedSlowPathData *GetDefaultSlowPathData()
+{
+    static SharedSlowPathData slowPathData;
+    return &slowPathData;
+}
+
+SharedPltData *GetDefaultPltData()
+{
+    static SharedPltData pltData;
+    return &pltData;
+}
+
 AotData::AotData(const AotDataArgs &args)
     : pfile_(args.pfile),
       graph_(args.graph),
+      slowPathData_(args.slowPathData),
+      pltData_(args.pltData),
       codeAddress_(args.codeAddr),
       intfInlineCacheIndex_(args.intfInlineCacheIndex),
       gotPlt_(args.mapArgs32[0U]),
@@ -38,7 +52,6 @@ intptr_t AotData::GetEpTableOffset() const
 
 intptr_t AotData::GetSharedSlowPathOffset(RuntimeInterface::EntrypointId id, uintptr_t pc) const
 {
-    ASSERT(slowPathData_ != nullptr);
     auto offset =
         slowPathData_->GetClosestStubOffset(id, codeAddress_ + pc + CodeInfo::GetCodeOffset(graph_->GetArch()));
     if (offset == 0) {
@@ -49,7 +62,6 @@ intptr_t AotData::GetSharedSlowPathOffset(RuntimeInterface::EntrypointId id, uin
 
 void AotData::SetSharedSlowPathOffset(RuntimeInterface::EntrypointId id, uintptr_t pc)
 {
-    ASSERT(slowPathData_ != nullptr);
     slowPathData_->AddStubOffset(id, codeAddress_ + pc + CodeInfo::GetCodeOffset(graph_->GetArch()));
 }
 
@@ -180,7 +192,6 @@ uint32_t AotData::FindOrInsertSlotId(
 
 intptr_t AotData::GetPltStubOffset(RuntimeInterface::EntrypointId id, uintptr_t pc) const
 {
-    ASSERT(pltData_ != nullptr);
     auto offset = pltData_->GetClosestStubOffset(id, codeAddress_ + pc + CodeInfo::GetCodeOffset(graph_->GetArch()));
     if (offset == 0) {
         return 0;
@@ -190,7 +201,6 @@ intptr_t AotData::GetPltStubOffset(RuntimeInterface::EntrypointId id, uintptr_t 
 
 void AotData::SetPltStubOffset(RuntimeInterface::EntrypointId id, uintptr_t pc)
 {
-    ASSERT(pltData_ != nullptr);
     pltData_->AddStubOffset(id, codeAddress_ + pc + CodeInfo::GetCodeOffset(graph_->GetArch()));
 }
 

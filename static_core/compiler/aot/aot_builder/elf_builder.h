@@ -220,6 +220,13 @@ public:
             return data_;
         }
 
+        // Replace the whole payload without copying: the buffers are swapped,
+        // so the incoming vector's allocation becomes the section storage.
+        void SetData(std::vector<uint8_t> &&data)
+        {
+            data_.swap(data);
+        }
+
         size_t GetDataSize() const override
         {
             return this->dataProvider_ != nullptr ? this->dataProvider_->GetDataSize() : data_.size();
@@ -325,7 +332,7 @@ public:
             AddSection(&gnuDebugData_);
             gnuDebugData_.header_.sh_name = AddSectionName(gnuDebugData_.GetName());
         }
-        gnuDebugData_.GetVector() = std::move(data);
+        gnuDebugData_.SetData(std::move(data));
     }
 
     // Register a callback invoked during Build(), once all ALLOC section

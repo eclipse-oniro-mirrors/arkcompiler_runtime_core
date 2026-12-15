@@ -83,13 +83,17 @@ bool LLVMArkInterface::DeoptsEnabled()
 
 AotData GetAotDataFromBuilder(const class ark::panda_file::File *file, AotBuilder *aotBuilder)
 {
+    // Slot-lookup copies never register shared stub copies; the default
+    // read-only registries satisfy AotData's non-null construction contract.
     return AotData(AotData::AotDataArgs {file,
                                          nullptr,
                                          0,
                                          aotBuilder->GetIntfInlineCacheIndex(),
                                          {aotBuilder->GetGotPlt(), aotBuilder->GetGotVirtIndexes(),
                                           aotBuilder->GetGotClass(), aotBuilder->GetGotString()},
-                                         {aotBuilder->GetGotIntfInlineCache(), aotBuilder->GetGotCommon()}});
+                                         {aotBuilder->GetGotIntfInlineCache(), aotBuilder->GetGotCommon()},
+                                         ark::compiler::GetDefaultSlowPathData(),
+                                         ark::compiler::GetDefaultPltData()});
 }
 
 ark::llvmbackend::LLVMArkInterface::LLVMArkInterface(RuntimeInterface *runtime, llvm::Triple triple,
