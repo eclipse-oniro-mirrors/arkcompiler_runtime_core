@@ -39,13 +39,45 @@ pass reads the table through `BytecodeOptIrInterface` (throw PC -> pc_map ->
 
 ### Entry seed (cross-function)
 
-`ComputeEntryNonHoleSeeds` is a pre-pass that scans all functions' ins
-sequences. It accumulates `var_id`s from `stlexvar` / `stmodulevar` and, at
-each `definefunc` / `defineclasswithbuffer`, snapshots the current set as the
-defined function's entry seed. A fixpoint (multi-pass) propagates seeds
-through nested function definitions. The seed is published via
+`ComputeEntryNonHoleSeeds` is a pre-pass that runs BEFORE any function is
+optimized (at that point the pandasm `Ins*` keys of the var tables are still
+valid, and no `compiler::Graph` exists yet). It scans the functions that can
+seed — those containing a `definefunc` / `definemethod` /
+`defineclasswithbuffer` instruction (the others are skipped entirely) — with
+the shared ins-level CFG (`InsCfgBuilder` + `SolveInsMustDataflow` from
+`assembler/ins_level_cfg.h`, the same control flow the cross-module level
+uses): per function it solves a must-availability dataflow whose entry state
+is the function's inherited seed and whose transfer gens `var_id`s from
+`stlexvar` / `stmodulevar`, then snapshots the available set at each
+`definefunc` / `defineclasswithbuffer`'s program point as the defined
+function's entry seed. The solve starts from TOP (the universe: inherited
+seed ∪ all `storeVarTable` varIds) and converges down to the greatest
+fixpoint, restricted to the blocks reachable from the function entry — a
+bottom start would converge to the least fixpoint and drop loop-carried
+facts at the loop headers (a store dominating a loop, or the inherited seed
+itself, would no longer seed a closure defined inside or after the loop).
+Unreachable blocks stay bottom. Catch handlers start from the IN of their
+try region's entry block instead of bottom: an exception can only be thrown
+inside the region and every region point's must-state contains the region
+entry's, so a store (or the inherited seed) before the try still seeds a
+closure defined in or after the handler. `returnundefined` and the
+unconditional `throw` are recognized as block terminators (their InstFlags
+do not say so — see `IsBlockTerminator`), so a handler ending in `return`
+does not contribute a spurious fallthrough edge to the join after the
+try/catch. A name defined at several program points is seeded with the
+INTERSECTION of the per-point snapshots (sound for the closure created at
+every site). The fixpoint is incremental: a function's snapshots depend only
+on its own instructions and its inherited seed, so a round rescans only the
+functions whose inherited seed changed since their last scan — the first
+round pays for every seeding function, later rounds only for actual seed
+propagation. Soundness: the closure of a `definefunc` exists only after the
+enclosing function executed up to it, and the must-analysis guarantees the
+witnessing store executed on EVERY path there — a store that merely precedes
+the `definefunc` in linear order (e.g. guarded by a branch that is not taken,
+or by a loop that runs zero times) proves nothing. The seed is published via
 `BytecodeOptIrInterface::SetEntryNonHoleSeeds` — a per-program stack local,
-never global.
+never global. When the CFG cannot be resolved (`Conservative()`), only the
+inherited seed propagates.
 
 ### Forward must-availability dataflow
 
@@ -130,6 +162,7 @@ one O(name-length) query per function instead of a graph scan).
 
 | File | Purpose |
 |------|---------|
+| `assembler/ins_level_cfg.h` | Shared ins-level lightweight CFG (`InsCfgBuilder`) + generic must-dataflow (`SolveInsMustDataflow`) |
 | `assembler/cross_module_hole_check.{h,cpp}` | Level 2: ins-level dataflow, import graph, cycle detection, dead-load cleanup |
 | `assembler/hole_check_target.h` | `HoleCheckTarget`: uniform identity (kind + var_id), `IsSameObject` by var_id |
 | `assembler/assembly-function.h` | `holeCheckVarTable` / `storeVarTable` (non-serialized) |
@@ -147,7 +180,8 @@ one O(name-length) query per function instead of a graph scan).
 
 | Suite | What |
 |-------|------|
-| `BytecodeOptimizerTest` (84 tests) | Level 1 scenarios via `hole_check_elimination_test.cpp` + `holeCheckElim.js` |
+| `BytecodeOptimizerTest` | Level 1 scenarios via `hole_check_elimination_test.cpp` + `holeCheckElim.js` |
+| `CrossModuleHoleCheckE2eTest` | Level 2 + entry-seed e2e on REAL es2abc artifacts (opt-level 2): conditional/loop stores must not seed (throws kept), dominating stores must seed (throws removed) |
 | `DisasmHoleCheckTest` (1 test) | End-to-end: compile `hole-check.js` with opt-level 2, disassemble, compare golden `.pa` |
 | `Abc2ProgScriptTest` (39 tests) | abc2program golden regression (release line-number expected files updated) |
 | `test262 es2021` | 19749/19749 |

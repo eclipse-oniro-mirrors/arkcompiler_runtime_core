@@ -276,4 +276,215 @@ HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_try_catch_rule_s_keeps_throw, TestSize
     EXPECT_EQ(CountThrowsInEntryFunctions(*compiled.prog), 2U) << "Rule S: try store must not reach the catch handler";
 }
 
+// Counts throw.undefinedifholewithname across ALL functions of a program
+// (the entry-seed scenarios assert throws in NESTED functions).
+size_t CountThrowsAllFunctions(const Program &prog)
+{
+    size_t c = 0U;
+    for (const auto &[key, func] : prog.function_table) {
+        for (const auto &insp : func.ins) {
+            if (insp->OpcodeToString() == "throw.undefinedifholewithname") {
+                ++c;
+            }
+        }
+    }
+    return c;
+}
+
+/*
+ * Entry-seed soundness regression on a REAL es2abc artifact (opt-level 2 runs
+ * HoleCheckElimination inside the frontend). cond_seed.js: inside `make`, a
+ * CONDITIONAL store (`if (c) { tmp = 1; }`) precedes the arrow's definefunc
+ * only in LINEAR instruction order — the branch is skipped at c=false, so the
+ * store must NOT seed the nested arrow function. The call `make(false)()`
+ * runs inside tmp's TDZ, so BOTH throws must survive: make's write-side throw
+ * AND the arrow's read-side throw (the latter lives in a nested function, not
+ * func_main_0, so this counts throws across ALL functions).
+ */
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_cond_store_before_definefunc_keeps_throw, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "cond_seed.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 2U) << "a conditional store before definefunc must not seed";
+}
+
+/*
+ * Entry-seed soundness, LOOP shape. cond_seed_loop.js: the store lives in a
+ * `while (n > 0)` body that executes ZERO times at n=0 — linearly before the
+ * arrow's definefunc but guarded by the loop condition, so it must NOT seed
+ * the nested function. Both throws must survive (make's write-side + the
+ * arrow's read-side).
+ */
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_zero_iteration_loop_store_keeps_throw, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "cond_seed_loop.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 2U) << "a zero-iteration loop store must not seed";
+}
+
+/*
+ * Entry-seed PRECISION (no over-blocking). cond_seed_branches.js: BOTH
+ * branches of the if store to tmp, so a store executed on EVERY path from
+ * make's entry to the arrow's definefunc — the must-join of predecessor OUTs
+ * still seeds the nested function and the arrow's read-side throw IS
+ * eliminated. Only the two write-side throws (one per branch) remain.
+ */
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_both_branches_store_eliminate_read_throw, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "cond_seed_branches.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 2U)
+        << "a store on every path must still seed (only the two write-side throws remain)";
+}
+
+/*
+ * Entry-seed soundness, MODULE_LOCAL kind. cond_seed_module_var.js: the same
+ * conditional-store pattern as cond_seed.js but on an EXPORTED module
+ * variable (stmodulevar / ldlocalmodulevar) — the frontend records the same
+ * module-level var_id for these throws/stores, so the CFG must-analysis must
+ * likewise withhold the seed. Both throws must survive.
+ */
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_cond_module_var_store_keeps_throw, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "cond_seed_module_var.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 2U) << "a conditional module-var store must not seed";
+}
+
+/*
+ * Entry-seed soundness, NESTED closures + fixpoint. cond_seed_nested.js: the
+ * conditional store lives in the OUTERMOST function, the read in a
+ * doubly-nested arrow — the seed fixpoint must propagate the empty must-fact
+ * through BOTH nesting levels (no seed for the middle arrow, hence none for
+ * the inner arrow). Both throws must survive.
+ */
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_nested_cond_store_keeps_throw, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "cond_seed_nested.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 2U) << "a conditional store must not seed through nesting";
+}
+
+/*
+ * Entry-seed PRECISION regressions, loop shapes (reviewer-requested): a
+ * bottom-started (least-fixpoint) must-dataflow loses loop-carried facts at
+ * the loop headers — the back edge's OUT starts empty and the header's
+ * intersection never regrows it. These three fixtures pin the TOP-started
+ * (greatest-fixpoint) behavior on REAL es2abc artifacts (opt-level 2 runs
+ * HoleCheckElimination inside the frontend):
+ *  - seed_loop_body.js: an UNCONDITIONAL store dominates a loop, the arrow's
+ *    definefunc is INSIDE the loop body — the store must seed through the
+ *    loop header, so only make's write-side throw remains;
+ *  - seed_loop_after.js: the same dominating store, the definefunc AFTER the
+ *    loop (the zero-iteration path still passes the store) — only make's
+ *    write-side throw remains;
+ *  - seed_loop_entry.js: the dominating store is in func_main (make's
+ *    inherited entry seed), and make has NO local store — the inherited seed
+ *    must survive make's loop header — only func_main's write-side throw
+ *    remains.
+ */
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_loop_dominated_store_in_body_seeds, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "seed_loop_body.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 1U)
+        << "a store dominating the loop must seed a closure defined in the loop body";
+}
+
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_loop_dominated_store_after_loop_seeds, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "seed_loop_after.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 1U)
+        << "a store dominating the loop must seed a closure defined after the loop";
+}
+
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_loop_inherited_entry_seed_seeds, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "seed_loop_entry.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 1U)
+        << "the inherited entry seed must survive the loop header and seed the closure";
+}
+
+/*
+ * Entry-seed PRECISION, exception shapes (reviewer-requested): the catch
+ * handler is entered only by an exception thrown inside the try region, and
+ * every region point's must-state contains the region entry's, so a store
+ * (or the inherited seed) that dominates the try entry still seeds a closure
+ * defined in or after the handler. On REAL es2abc artifacts (opt-level 2):
+ *  - seed_try_after.js: an unconditional store before the try, the definefunc
+ *    after the try/catch — only make's write-side throw remains;
+ *  - seed_catch_body.js: the same store, the definefunc INSIDE the handler —
+ *    only make's write-side throw remains;
+ *  - seed_catch_return.js: the handler ends with `return` (returnundefined,
+ *    which carries no InstFlags::RETURN) and must not contribute a
+ *    fallthrough edge to the join after the try/catch — only make's
+ *    write-side throw remains;
+ *  - seed_try_entry.js: an inherited entry seed survives the try/catch of the
+ *    DEFINING function — only func_main's write-side throw remains.
+ */
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_try_store_before_region_seeds_after, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "seed_try_after.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 1U)
+        << "a store dominating the try region must seed a closure after the try/catch";
+}
+
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_catch_handler_closure_seeds, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "seed_catch_body.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 1U)
+        << "a store dominating the try region must seed a closure defined in the handler";
+}
+
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_catch_return_handler_not_falling_through, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "seed_catch_return.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 1U)
+        << "a returnundefined-terminated handler must not drag the join after the try/catch to bottom";
+}
+
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_try_inherited_entry_seed_seeds, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "seed_try_entry.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 1U)
+        << "the inherited entry seed must survive the try/catch and seed the closure";
+}
+
+/*
+ * SOLVER CONVERGENCE regression (P0, found via test262 S12.8_A4_T2 on the
+ * ArkSteed VM): a `break LABEL` leaves its continuation as dead code whose
+ * while-0 back edge still targets a LIVE loop header. The seed solve used
+ * to oscillate between fixpoints on that shape and hang es2abc — the
+ * fixture's mere presence in the build pins that the compile terminates.
+ * seed_dead_backedge.js also checks the precision side: the store before
+ * the loops seeds the closure defined after them (only make's write-side
+ * throw remains).
+ */
+HWTEST_F(CrossModuleHoleCheckE2eTest, e2e_dead_back_edge_compiles_and_seeds, TestSize.Level1)
+{
+    auto compiled = LoadRealAbc(GRAPH_TEST_ABC_DIR "seed_dead_backedge.abc");
+    ASSERT_NE(compiled.prog, nullptr);
+
+    EXPECT_EQ(CountThrowsAllFunctions(*compiled.prog), 1U)
+        << "a break's dead continuation with a live back edge must converge and still seed";
+}
+
 }  // namespace panda::pandasm

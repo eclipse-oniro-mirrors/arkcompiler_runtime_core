@@ -18,6 +18,7 @@
 #include "annotation.h"
 #include "assembly-function.h"
 #include "assembly-record.h"
+#include "ins_level_cfg.h"
 #include "libpandafile/literal_data_accessor.h"
 #include "libpandabase/utils/workerQueue.h"
 #include "utils/logger.h"
@@ -1031,141 +1032,7 @@ void TransferIns(const Ins &ins, FlowState &state)
     }
 }
 
-// --- Basic blocks over func.ins (labels are the jump targets) ---
-
-struct BasicBlock {
-    size_t begin {0U};  // first non-label ins index
-    size_t end {0U};    // one past the last ins (exclusive)
-    std::vector<size_t> preds;
-    std::vector<size_t> succs;
-    bool catchEntry {false};
-    bool isEntry {false};  // function entry block; first iteration starts here with no prior throw
-    FlowState in;
-    FlowState out;
-    bool outValid {false};
-};
-
-class CfgBuilder {
-public:
-    explicit CfgBuilder(const Function &func) : func_(func)
-    {
-        BuildBlocks();
-        if (!blocks_.empty()) {
-            blocks_[0].isEntry = true;  // block 0 is the function entry (first instruction's block)
-        }
-        if (!conservative_) {
-            BuildEdges();
-        }
-        if (!conservative_) {
-            MarkCatchEntries();
-        }
-    }
-
-    const std::vector<BasicBlock> &Blocks() const
-    {
-        return blocks_;
-    }
-
-    std::vector<BasicBlock> &Blocks()
-    {
-        return blocks_;
-    }
-
-    // True when the CFG could not be fully resolved (unknown jump target /
-    // catch label): the caller must not eliminate anything in this function.
-    bool Conservative() const
-    {
-        return conservative_;
-    }
-
-private:
-    void BuildBlocks()
-    {
-        size_t current = NewBlock();
-        for (size_t i = 0; i < func_.ins.size(); ++i) {
-            const auto &ins = func_.ins[i];
-            if (ins->IsLabel()) {
-                if (blocks_[current].end > blocks_[current].begin) {
-                    current = NewBlock();
-                }
-                labelToBlock_[ins->Label()] = current;
-                continue;
-            }
-            if (blocks_[current].end == blocks_[current].begin) {
-                blocks_[current].begin = i;
-            }
-            blocks_[current].end = i + 1U;
-            if (ins->IsJump() || ins->HasFlag(InstFlags::RETURN)) {
-                current = NewBlock();
-            }
-        }
-    }
-
-    void BuildEdges()
-    {
-        for (size_t b = 0; b < blocks_.size(); ++b) {
-            if (blocks_[b].begin == blocks_[b].end) {
-                continue;
-            }
-            const auto &last = func_.ins[blocks_[b].end - 1U];
-            bool terminated = last->IsJump() || last->HasFlag(InstFlags::RETURN);
-            if (last->IsJump() && !last->Ids().empty()) {
-                auto it = labelToBlock_.find(last->Ids()[0U]);
-                if (it == labelToBlock_.end()) {
-                    conservative_ = true;
-                    return;
-                }
-                AddEdge(b, Resolve(it->second));
-            }
-            if (!terminated || last->IsConditionalJump()) {
-                AddEdge(b, Resolve(b + 1U));
-            }
-        }
-    }
-
-    void MarkCatchEntries()
-    {
-        for (const auto &cb : func_.catch_blocks) {
-            auto it = labelToBlock_.find(cb.catch_begin_label);
-            if (it == labelToBlock_.end()) {
-                conservative_ = true;
-                return;
-            }
-            auto target = Resolve(it->second);
-            if (target < blocks_.size()) {
-                blocks_[target].catchEntry = true;
-            }
-        }
-    }
-
-    size_t Resolve(size_t b) const
-    {
-        while (b < blocks_.size() && blocks_[b].begin == blocks_[b].end) {
-            ++b;
-        }
-        return b;
-    }
-
-    size_t NewBlock()
-    {
-        blocks_.emplace_back();
-        return blocks_.size() - 1U;
-    }
-
-    void AddEdge(size_t from, size_t to)
-    {
-        if (to >= blocks_.size()) {
-            return;  // fallthrough past the last block
-        }
-        blocks_[from].succs.push_back(to);
-        blocks_[to].preds.push_back(from);
-    }
-
-    const Function &func_;
-    std::vector<BasicBlock> blocks_;
-    std::unordered_map<std::string, size_t> labelToBlock_;
-    bool conservative_ {false};
-};
+// --- FlowState must-join (the join callback of SolveInsMustDataflow) ---
 
 /*
  * Must-join of one predecessor OUT state into `state`: fields that agree on
@@ -1197,26 +1064,6 @@ void IntersectMustState(FlowState *state, const FlowState &other)
     }
 }
 
-FlowState ComputeBlockIn(const BasicBlock &bb, const std::vector<BasicBlock> &blocks)
-{
-    /*
-     * The entry's first iteration has no prior throw executed; the fresh-start
-     * state joins as an all-unknown identity (it erases every known origin and
-     * proven slot), so the entry block IN is always empty — a back-edge into
-     * the entry (e.g. a top-level do-while whose loop head IS the entry) cannot
-     * pollute `proven` with a throw that only executed on later iterations —
-     * otherwise Rule T removes a TDZ throw that must fire.
-     */
-    if (bb.catchEntry || bb.preds.empty() || bb.isEntry) {
-        return FlowState {};
-    }
-    FlowState in = blocks[bb.preds[0U]].out;
-    for (size_t j = 1U; j < bb.preds.size(); ++j) {
-        IntersectMustState(&in, blocks[bb.preds[j]].out);
-    }
-    return in;
-}
-
 struct ThrowCheckCtx {
     const std::map<uint32_t, ImportInfo> &imports;
     const FlowState &cur;
@@ -1234,64 +1081,7 @@ bool IsThrowRemovable(uint32_t slot, const Ins &ins, const ThrowCheckCtx &ctx)
     return acyclic || ctx.cur.proven.count(slot) != 0U;
 }
 
-/*
- * Enqueues `bb`'s non-empty successors after `bb`'s OUT changed, so their
- * IN/OUT states get recomputed on the next worklist pass.
- */
-void EnqueueSuccessors(const BasicBlock &bb, const std::vector<BasicBlock> &blocks, std::vector<uint8_t> *queued,
-                       std::vector<size_t> *worklist)
-{
-    for (auto s : bb.succs) {
-        if ((*queued)[s] == 0U && blocks[s].begin != blocks[s].end) {
-            (*queued)[s] = 1U;
-            worklist->push_back(s);
-        }
-    }
-}
-
-/*
- * Forward must-dataflow to fixpoint. A worklist replaces the previous
- * round-robin sweep: a block is re-evaluated only when a predecessor's OUT
- * changed (or on the initial seeding). The queue is FIFO — blocks drain in
- * program order, so a straight-line chain of N blocks settles in ~2N
- * transfers instead of the quadratic re-solving a LIFO order causes on such
- * chains. The transfer and join functions are monotone, so the reached
- * fixpoint is the same one the round-robin iteration computed.
- */
-void SolveDataflow(std::vector<BasicBlock> &blocks, const Function &func)
-{
-    std::vector<uint8_t> queued(blocks.size(), 0U);
-    std::vector<size_t> worklist;
-    worklist.reserve(blocks.size());
-    for (size_t b = 0U; b < blocks.size(); ++b) {
-        if (blocks[b].begin == blocks[b].end) {
-            continue;
-        }
-        queued[b] = 1U;
-        worklist.push_back(b);
-    }
-    size_t head = 0U;
-    while (head < worklist.size()) {
-        const size_t b = worklist[head];
-        ++head;
-        queued[b] = 0U;
-        auto &bb = blocks[b];
-        FlowState in = ComputeBlockIn(bb, blocks);
-        FlowState out = in;
-        for (size_t i = bb.begin; i < bb.end; ++i) {
-            TransferIns(*func.ins[i], out);
-        }
-        if (!(in == bb.in) || !(out == bb.out) || !bb.outValid) {
-            bb.in = std::move(in);
-            bb.out = std::move(out);
-            bb.outValid = true;
-            // Only successors depend on this block's OUT.
-            EnqueueSuccessors(bb, blocks, &queued, &worklist);
-        }
-    }
-}
-
-std::vector<size_t> FindRemovableThrows(const std::vector<BasicBlock> &blocks, const Function &func,
+std::vector<size_t> FindRemovableThrows(const std::vector<InsDataflowBlock<FlowState>> &blocks, const Function &func,
                                         const std::map<uint32_t, ImportInfo> &imports)
 {
     std::vector<size_t> toRemove;
@@ -1387,12 +1177,17 @@ void RemoveDeadLoads(Function &func, const std::vector<size_t> &toRemove)
 
 void EliminateInFunction(Function &func, const std::map<uint32_t, ImportInfo> &imports)
 {
-    CfgBuilder builder(func);
+    InsCfgBuilder builder(func);
     if (builder.Conservative()) {
         return;
     }
-    auto &blocks = builder.Blocks();
-    SolveDataflow(blocks, func);
+    auto blocks = MakeInsDataflowBlocks<FlowState>(builder.Blocks());
+    /*
+     * The entry block starts from the all-unknown FlowState (no prior throw
+     * executed at function entry); catch entries and unreachable blocks
+     * likewise join as bottom — the solver's built-in IN policy.
+     */
+    SolveInsMustDataflow(blocks, func, FlowState {}, TransferIns, IntersectMustState);
     auto toRemove = FindRemovableThrows(blocks, func, imports);
     if (toRemove.empty()) {
         return;
