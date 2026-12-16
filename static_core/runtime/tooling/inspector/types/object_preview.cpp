@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2024-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -15,8 +15,6 @@
 
 #include "tooling/inspector/types/object_preview.h"
 #include "tooling/inspector/types/property_descriptor.h"
-
-#include "libarkbase/utils/string_helpers.h"
 
 namespace ark::tooling::inspector {
 
@@ -35,9 +33,11 @@ std::optional<std::string> GetPropertyPreviewValue(const RemoteObjectType::TypeV
     } else if (auto number = std::get_if<RemoteObjectType::NumberT>(&remobjValue)) {
         if (auto integer = std::get_if<int32_t>(number)) {
             propPreviewValue.emplace(std::to_string(*integer));
-        } else if (auto floatingPoint = std::get_if<double>(number)) {
-            propPreviewValue.emplace(
-                ark::helpers::string::Format("%g", *floatingPoint));  // NOLINT(cppcoreguidelines-pro-type-vararg)
+        } else if (auto doubleValue = std::get_if<double>(number)) {
+            // Preview values must be formatted the same way the runtime formats numbers.
+            propPreviewValue.emplace(ShortestDecimalString(*doubleValue));
+        } else if (auto floatValue = std::get_if<float>(number)) {
+            propPreviewValue.emplace(ShortestDecimalString(*floatValue));
         } else {
             UNREACHABLE();
         }

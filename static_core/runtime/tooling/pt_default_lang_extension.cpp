@@ -15,21 +15,31 @@
 
 #include "runtime/tooling/pt_default_lang_extension.h"
 
+#include <optional>
+
 #include "include/class.h"
 #include "include/coretypes/array-inl.h"
 #include "include/coretypes/line_string.h"
 #include "include/object_header.h"
 #include "include/hclass.h"
+#include "libarkbase/utils/json_builder.h"
+#include "libarkbase/utils/utf.h"
 #include "runtime/mem/object_helpers-inl.h"
 #include "runtime/include/coretypes/string.h"
 #include "runtime/include/runtime.h"
 #if defined(PANDA_WITH_ETS)
+#include "plugins/ets/runtime/ets_execution_context.h"
+#include "plugins/ets/runtime/ets_handle.h"
+#include "plugins/ets/runtime/ets_handle_scope.h"
 #include "plugins/ets/runtime/types/ets_base_enum.h"
 #include "plugins/ets/runtime/types/ets_bigint.h"
 #include "plugins/ets/runtime/types/ets_box_primitive.h"
 #include "plugins/ets/runtime/types/ets_box_primitive-inl.h"
 #include "plugins/ets/runtime/types/ets_class.h"
+#include "plugins/ets/runtime/types/ets_map.h"
+#include "plugins/ets/runtime/types/ets_object.h"
 #include "plugins/ets/runtime/types/ets_primitives.h"
+#include "plugins/ets/runtime/types/ets_string.h"
 #endif
 #include "runtime/tooling/bigint_helper.h"
 
@@ -244,6 +254,108 @@ std::optional<TypedValue> PtStaticDefaultExtension::GetEnumValue([[maybe_unused]
 #endif
 }
 
+#if defined(PANDA_WITH_ETS)
+static std::optional<std::string> RecordKeyToString(ark::ets::EtsExecutionContext *executionCtx,
+                                                    ark::ets::EtsHandle<ark::ets::EtsObject> &key)
+{
+    auto *keyObj = key.GetPtr();
+    if (keyObj == nullptr) {
+        return "null";
+    }
+    auto *klass = keyObj->GetClass();
+    if (klass->IsStringClass()) {
+        auto utf8 = ark::ets::EtsString::FromEtsObject(keyObj)->GetUtf8();
+        return std::string(utf8.data(), utf8.size());
+    }
+    if (klass->IsEtsEnum()) {
+        ark::ets::EtsHandle<ark::ets::EtsObject> enumValue(executionCtx,
+                                                           ark::ets::EtsBaseEnum::FromEtsObject(keyObj)->GetValue());
+        if (enumValue.GetPtr() == nullptr) {
+            return {};
+        }
+        return RecordKeyToString(executionCtx, enumValue);
+    }
+    if (klass->IsBoxed()) {
+        auto *obj = keyObj->GetCoreType();
+        switch (klass->GetBoxedType()) {
+            case ark::ets::EtsClass::BoxedType::BOOLEAN:
+                return UnboxToTypedValue<ark::ets::EtsBoolean>(obj).value().GetAsU1() ? "true" : "false";
+            case ark::ets::EtsClass::BoxedType::BYTE:
+                return std::to_string(UnboxToTypedValue<ark::ets::EtsByte>(obj).value().GetAsI8());
+            case ark::ets::EtsClass::BoxedType::CHAR: {
+                auto utf8Char =
+                    utf::ConvertUtf16ToUtf8(UnboxToTypedValue<ark::ets::EtsChar>(obj).value().GetAsU16(), 0, false);
+                return std::string(reinterpret_cast<const char *>(utf8Char.ch.data()), utf8Char.n);
+            }
+            case ark::ets::EtsClass::BoxedType::SHORT:
+                return std::to_string(UnboxToTypedValue<ark::ets::EtsShort>(obj).value().GetAsI16());
+            case ark::ets::EtsClass::BoxedType::INT:
+                return std::to_string(UnboxToTypedValue<ark::ets::EtsInt>(obj).value().GetAsI32());
+            case ark::ets::EtsClass::BoxedType::LONG:
+                return std::to_string(UnboxToTypedValue<ark::ets::EtsLong>(obj).value().GetAsI64());
+            case ark::ets::EtsClass::BoxedType::FLOAT:
+                return ShortestDecimalString(UnboxToTypedValue<ark::ets::EtsFloat>(obj).value().GetAsF32());
+            case ark::ets::EtsClass::BoxedType::DOUBLE:
+                return ShortestDecimalString(UnboxToTypedValue<ark::ets::EtsDouble>(obj).value().GetAsF64());
+        }
+        UNREACHABLE();
+    }
+    return {};
+}
+
+static TypedValue RecordValueToTypedValue(ark::ets::EtsHandle<ark::ets::EtsObject> &value)
+{
+    auto *valueObj = value.GetPtr();
+    if (valueObj == nullptr) {
+        return TypedValue::Reference(nullptr);
+    }
+    auto *klass = valueObj->GetClass();
+    auto *obj = valueObj->GetCoreType();
+    if (!klass->IsBoxed()) {
+        return TypedValue::Reference(obj);
+    }
+    switch (klass->GetBoxedType()) {
+        case ark::ets::EtsClass::BoxedType::BOOLEAN:
+            return UnboxToTypedValue<ark::ets::EtsBoolean>(obj).value();
+        case ark::ets::EtsClass::BoxedType::BYTE:
+            return UnboxToTypedValue<ark::ets::EtsByte>(obj).value();
+        case ark::ets::EtsClass::BoxedType::CHAR:
+            return UnboxToTypedValue<ark::ets::EtsChar>(obj).value();
+        case ark::ets::EtsClass::BoxedType::SHORT:
+            return UnboxToTypedValue<ark::ets::EtsShort>(obj).value();
+        case ark::ets::EtsClass::BoxedType::INT:
+            return UnboxToTypedValue<ark::ets::EtsInt>(obj).value();
+        case ark::ets::EtsClass::BoxedType::LONG:
+            return UnboxToTypedValue<ark::ets::EtsLong>(obj).value();
+        case ark::ets::EtsClass::BoxedType::FLOAT:
+            return UnboxToTypedValue<ark::ets::EtsFloat>(obj).value();
+        case ark::ets::EtsClass::BoxedType::DOUBLE:
+            return UnboxToTypedValue<ark::ets::EtsDouble>(obj).value();
+    }
+    UNREACHABLE();
+}
+#endif
+
+void PtStaticDefaultExtension::EnumerateRecordProperties([[maybe_unused]] const ObjectHeader *object,
+                                                         [[maybe_unused]] const PropertyHandler &handler)
+{
+#if defined(PANDA_WITH_ETS)
+    auto *executionCtx = ark::ets::EtsExecutionContext::GetCurrent();
+    ark::ets::EtsHandleScope scope(executionCtx);
+    ark::ets::EtsHandle<ark::ets::EtsStdCoreMap> map(
+        executionCtx, reinterpret_cast<ark::ets::EtsStdCoreMap *>(const_cast<ObjectHeader *>(object)));
+    for (auto idx = map->GetFirstIdx(executionCtx); idx != ark::ets::EtsStdCoreMap::MAP_IDX_END;
+         idx = map->GetNextIdx(executionCtx, idx)) {
+        ark::ets::EtsHandle<ark::ets::EtsObject> key(executionCtx, map->GetKey(executionCtx, idx));
+        ark::ets::EtsHandle<ark::ets::EtsObject> value(executionCtx, map->GetValue(executionCtx, idx));
+        auto name = RecordKeyToString(executionCtx, key);
+        if (name.has_value()) {
+            handler(*name, RecordValueToTypedValue(value), false, false);
+        }
+    }
+#endif
+}
+
 void PtStaticDefaultExtension::EnumerateProperties(const ObjectHeader *object, const PropertyHandler &handler)
 {
     ASSERT(object != nullptr);
@@ -267,6 +379,11 @@ void PtStaticDefaultExtension::EnumerateProperties(const ObjectHeader *object, c
         // std.core.BigInt will be displayed as a single number, not its internal structure
         auto className = GetClassName(object);
         if (className == ETS_BIGINT_CLASSNAME) {
+            return;
+        }
+        if (className == ETS_RECORD_CLASSNAME) {
+            // Records are displayed as key-value pairs instead of the internal hash table fields.
+            EnumerateRecordProperties(object, handler);
             return;
         }
         do {

@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -127,8 +127,14 @@ void RemoteObject::Serialize(JsonObjectBuilder &builder) const
     } else if (auto number = std::get_if<RemoteObjectType::NumberT>(&value_)) {
         if (auto integer = std::get_if<int32_t>(number)) {
             builder.AddProperty("value", *integer);
-        } else if (auto floatingPoint = std::get_if<double>(number)) {
-            builder.AddProperty("value", *floatingPoint);
+        } else if (auto doubleValue = std::get_if<double>(number)) {
+            builder.AddProperty("value", *doubleValue);
+            // The IDE renders the variable pane from the description, so it must match
+            // the number formatting of the runtime (e.g. 5e-324 for Number.MIN_VALUE).
+            builder.AddProperty("description", ShortestDecimalString(*doubleValue));
+        } else if (auto floatValue = std::get_if<float>(number)) {
+            builder.AddProperty("value", *floatValue);
+            builder.AddProperty("description", ShortestDecimalString(*floatValue));
         } else {
             UNREACHABLE();
         }

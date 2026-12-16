@@ -122,6 +122,7 @@ public:
     void OnCallProfilerSetSamplingInterval(std::function<void(uint32_t)> &&handler);
     void OnCallProfilerStart(std::function<Expected<bool, std::string>()> &&handler);
     void OnCallProfilerStop(std::function<Expected<Profile, std::string>()> &&handler);
+    void OnCallDumpHeapSnapshot(std::function<Expected<bool, std::string>(PtThread)> &&handler);
     void OnCallHeapProfilerEnable();
     void OnCallHeapProfilerDisable();
     void OnCallHeapProfilerTakeHeapSnapshot(std::function<HeapSnapshotModel()> &&handler);

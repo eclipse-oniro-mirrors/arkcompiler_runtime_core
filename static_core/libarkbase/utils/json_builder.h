@@ -16,9 +16,16 @@
 #ifndef PANDA_LIBPANDABASE_UTILS_JSON_BUILDER_H
 #define PANDA_LIBPANDABASE_UTILS_JSON_BUILDER_H
 
+#include <array>
+#if __has_include(<charconv>)
+#include <charconv>
+#endif
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <functional>
+#include <limits>
+#include <locale>
 #include <ostream>
 #include <sstream>
 #include <string>
@@ -33,6 +40,107 @@ namespace ark {
 class JsonArrayBuilder;
 class JsonObjectBuilder;
 PANDA_PUBLIC_API void JsonEscape(std::ostream & /* os */, std::string_view /* string */);
+
+PANDA_PUBLIC_API std::string EcmaDigitsToString(const std::string &digits, int n);
+
+namespace internal {
+template <typename T>
+std::string ShortestScientificFallback(T value)
+{
+    // Older SDK hosts lack floating-point to_chars. Keep both conversions in the classic locale.
+    std::ostringstream output;
+    output.imbue(std::locale::classic());
+    output << std::scientific;
+    std::istringstream input;
+    input.imbue(std::locale::classic());
+    auto roundTrips = [&input, value](const std::string &text) {
+        input.clear();
+        input.str(text);
+        T parsed {};
+        return (input >> parsed) && parsed == value;
+    };
+    int exponent = 0;
+    const double powerOfTwoFraction = 0.5;
+    const bool powerOfTwo = std::frexp(std::abs(value), &exponent) == powerOfTwoFraction;
+    for (int precision = 0; precision < std::numeric_limits<T>::max_digits10; ++precision) {
+        output.str({});
+        output.precision(precision);
+        output << value;
+        auto text = output.str();
+        if (roundTrips(text)) {
+            return text;
+        }
+        // At powers of two the rounding interval is wider on the side away from zero.
+        // A carry past 9 would produce a shorter candidate already checked above.
+        if (!powerOfTwo) {
+            continue;
+        }
+        const auto exponentPos = text.find('e');
+        if (exponentPos == std::string::npos || exponentPos == 0 || text[exponentPos - 1U] == '9') {
+            continue;
+        }
+        ++text[exponentPos - 1U];
+        if (roundTrips(text)) {
+            return text;
+        }
+    }
+    return {};
+}
+}  // namespace internal
+
+template <typename T, std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
+std::string ShortestDecimalString(T value)
+{
+    if (std::isnan(value)) {
+        return "NaN";
+    }
+    if (std::isinf(value)) {
+        return value > 0 ? "Infinity" : "-Infinity";
+    }
+    if (value == 0) {  // also converts -0.0 to "0"
+        return "0";
+    }
+
+#if __has_include(<charconv>) && ((defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 14000) || \
+                                  (defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE >= 11) || defined(_MSC_VER))
+    constexpr size_t BUFFER_SIZE = 64;
+    std::array<char, BUFFER_SIZE> buffer {};
+    auto [end, error] = std::to_chars(buffer.begin(), buffer.end(), value, std::chars_format::scientific);
+    if (error != std::errc()) {
+        return {};
+    }
+    const std::string_view text(buffer.data(), end - buffer.data());
+#else
+    const auto scientific = internal::ShortestScientificFallback(value);
+    if (scientific.empty()) {
+        return {};
+    }
+    const std::string_view text(scientific);
+#endif
+    const bool negative = text[0] == '-';
+    const std::string_view mantissa = negative ? text.substr(1U) : text;
+    const auto exponentPos = mantissa.find('e');
+    if (exponentPos == std::string_view::npos) {
+        return {};
+    }
+
+    // The significant digits without the decimal point.
+    std::string digits;
+    for (const char c : mantissa.substr(0U, exponentPos)) {
+        if (c != '.') {
+            digits.push_back(c);
+        }
+    }
+    // value = 0.digits * 10^n.
+    constexpr int DECIMAL_BASE = 10;
+    const auto exponentText = mantissa.substr(exponentPos + 1U);
+    const auto exponent = static_cast<int>(std::strtol(exponentText.data(), nullptr, DECIMAL_BASE));
+    std::string result = EcmaDigitsToString(digits, exponent + 1);
+    if (negative) {
+        result.insert(result.begin(), '-');
+    }
+    return result;
+}
 
 template <char START_DELIMITER, char END_DELIMITER>
 class JsonBuilderBase {
@@ -88,7 +196,7 @@ protected:
                 ss_ << "\"-Infinity\"";
             }
         } else {
-            ss_ << number;
+            ss_ << ShortestDecimalString(number);
         }
     }
 
