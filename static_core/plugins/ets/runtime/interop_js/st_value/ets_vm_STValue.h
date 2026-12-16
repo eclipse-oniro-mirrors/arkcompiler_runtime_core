@@ -235,6 +235,9 @@ enum class SType : int32_t { BOOLEAN, BYTE, CHAR, SHORT, INT, LONG, FLOAT, DOUBL
 PANDA_PUBLIC_API napi_value GetSTValueClass(napi_env env);
 PANDA_PUBLIC_API napi_value CreateSTypeObject(napi_env env);
 uintptr_t GetSTValueDataPtr(napi_env env, napi_value jsSTValue);
+// Register `data` (allocated by native code only) on `jsSTValue` with a GC finalizer.
+// Must not be called with pointers originating from JS-controlled values (invalid free).
+void WrapSTValueData(napi_env env, napi_value jsSTValue, STValueData *data, size_t bindingSize);
 SType GetTypeFromType(napi_env env, napi_value stNapiType);
 bool GetAniValueFromSTValue(napi_env env, napi_value element, ani_value &value);
 bool IsSTValueInstance(napi_env env, napi_value value);
@@ -341,6 +344,9 @@ napi_value CreateSTValueInstance(napi_env env, T &&arg, size_t bindingSize = COM
     std::array argv = {ptrLow, ptrHigh, ptrBindingSize};
     napi_value jsSTValue;
     NAPI_CHECK_FATAL(napi_new_instance(env, stvalueCtor, argv.size(), argv.data(), &jsSTValue));
+    // register the GC finalizer on the native side only: `data` is allocated here, so it is
+    // guaranteed to be a valid STValueData pointer
+    WrapSTValueData(env, jsSTValue, data, bindingSize);
     return jsSTValue;
 }
 

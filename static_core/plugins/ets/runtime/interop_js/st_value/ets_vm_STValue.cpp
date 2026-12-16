@@ -306,6 +306,11 @@ static void STValueDataFinilizer([[maybe_unused]] napi_env env, void *nativeObje
     delete data;
 }
 
+void WrapSTValueData(napi_env env, napi_value jsSTValue, STValueData *data, size_t bindingSize)
+{
+    NAPI_CHECK_FATAL(napi_wrap_with_size(env, jsSTValue, data, STValueDataFinilizer, nullptr, nullptr, bindingSize));
+}
+
 static napi_value STValueCtorImpl(napi_env env, napi_callback_info info)
 {
     ASSERT_SCOPED_NATIVE_CODE();
@@ -326,21 +331,14 @@ static napi_value STValueCtorImpl(napi_env env, napi_callback_info info)
 
     napi_value stValueDataPtrLow = argv[0];
     napi_value stValueDataPtrHigh = argv[1];
-    napi_value ptrBindingSize = argv[2];
-    int32_t stValueBindingSize;
     // set property to the instance
     NAPI_CHECK_FATAL(napi_set_named_property(env, jsThis, g_stvalueDataPtrLow, stValueDataPtrLow));
     NAPI_CHECK_FATAL(napi_set_named_property(env, jsThis, g_stvalueDataPtrHigh, stValueDataPtrHigh));
-    NAPI_CHECK_FATAL(napi_get_value_int32(env, ptrBindingSize, &stValueBindingSize));
 
-    // unwrap the native object and set finalizer
-    auto *dataPtr = reinterpret_cast<STValueData *>(GetSTValueDataPtr(env, jsThis));
-    if (dataPtr == nullptr) {
-        STValueThrowJSError(env, "Invalid STValue instance");
-        return nullptr;
-    }
-    NAPI_CHECK_FATAL(
-        napi_wrap_with_size(env, jsThis, dataPtr, STValueDataFinilizer, nullptr, nullptr, stValueBindingSize));
+    // Native wrapping (napi_wrap_with_size with STValueDataFinilizer) must NOT happen here:
+    // this constructor is exposed to JS, so wrapping an attacker-controlled pointer would let
+    // the GC finalizer delete it (invalid free). Wrapping is done by native code only, see
+    // WrapSTValueData called from CreateSTValueInstance.
 
     return jsThis;
 }
@@ -361,6 +359,9 @@ std::tuple<napi_value, STValueData *> CreateSTValueInstance(napi_env env, size_t
     std::array argv = {ptrLow, ptrHigh, ptrBindingSize};
     napi_value jsSTValue;
     NAPI_CHECK_FATAL(napi_new_instance(env, stvalueCtor, argv.size(), argv.data(), &jsSTValue));
+    // register the GC finalizer on the native side only: `data` is allocated here, so it is
+    // guaranteed to be a valid STValueData pointer
+    WrapSTValueData(env, jsSTValue, data, bindingSize);
     return std::tuple(jsSTValue, data);
 }
 
