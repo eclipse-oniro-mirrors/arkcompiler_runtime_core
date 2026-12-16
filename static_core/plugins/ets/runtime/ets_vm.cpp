@@ -78,17 +78,19 @@ namespace ark::ets {
 namespace {
 
 #if defined(PANDA_TARGET_OHOS)
+namespace {
+// Static storage: must outlive the PandaEtsVM instance (the host callback can race its destruction)
+os::memory::Mutex g_idleNotifyMutex;
+PandaEtsVM *g_idleNotifyVm = nullptr;
+}  // namespace
+
 static void IdleNotifyCallback(bool isIdleStart, int64_t timestamp, int64_t sleepTime)
 {
-    auto *runtime = Runtime::GetCurrent();
-    if (UNLIKELY(runtime == nullptr)) {
+    os::memory::LockHolder hold(g_idleNotifyMutex);
+    if (UNLIKELY(g_idleNotifyVm == nullptr)) {
         return;
     }
-    auto *pandaVm = runtime->GetPandaVM();
-    if (UNLIKELY(pandaVm == nullptr)) {
-        return;
-    }
-    static_cast<PandaEtsVM *>(pandaVm)->HandleIdleNotify(isIdleStart, timestamp, sleepTime);
+    g_idleNotifyVm->NotifyIdleState(isIdleStart, timestamp, sleepTime);
 }
 #endif  // PANDA_TARGET_OHOS
 
@@ -558,12 +560,18 @@ void PandaEtsVM::StopListeners()
 }
 void PandaEtsVM::UninitializeThreads()
 {
+#if defined(PANDA_TARGET_OHOS)
+    // Drop the idle-observer entry: the mutex wait drains an in-flight notification
     {
-        os::memory::LockHolder hold(idleNotifyMutex_);
-        // Atomic with relaxed order reason: also read without the mutex by the startup
-        // expiry callback; the mutex itself provides the ordering for the idle notification
-        isTeardownStarted_.store(true, std::memory_order_relaxed);
+        os::memory::LockHolder hold(g_idleNotifyMutex);
+        if (g_idleNotifyVm == this) {
+            g_idleNotifyVm = nullptr;
+        }
     }
+#endif
+    // Atomic with relaxed order reason: read by the startup expiry callback on the GC task
+    // thread, no ordering constraints required
+    isTeardownStarted_.store(true, std::memory_order_relaxed);
     // Wait until all threads finish the work
     jobManager_->WaitForDeregistration();
     jobManager_->Finalize();
@@ -626,6 +634,10 @@ void PandaEtsVM::PostZygoteFork()
 void PandaEtsVM::PostForkStart()
 {
 #if defined(PANDA_TARGET_OHOS)
+    {
+        os::memory::LockHolder hold(g_idleNotifyMutex);
+        g_idleNotifyVm = this;
+    }
     if (napi_register_arkts_sta_idle_observer != nullptr) {
         napi_register_arkts_sta_idle_observer(&IdleNotifyCallback);
     }
@@ -645,15 +657,21 @@ void PandaEtsVM::PostForkStart()
         isStartupRestrainActive_.store(true, std::memory_order_relaxed);
         isPostFork_ = true;
         // Fallback: ease the startup GC restrain if no cold-start-finished event arrives in time
-        coldStartFallbackWaiterId_ = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
+        auto fallbackId = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
             [this]() { NotifyColdStartJustFinish(); }, DISABLE_GC_DURATION_MS);
-        LOG_IF(coldStartFallbackWaiterId_ == taskmanager::INVALID_WAITER_ID, FATAL, GC)
+        LOG_IF(fallbackId == taskmanager::INVALID_WAITER_ID, FATAL, GC)
             << "Failed to create task to turn on GC after start-up";
+        // Atomic with relaxed order reason: exchanged by the early release and the teardown
+        // release on other threads, no ordering constraints required
+        coldStartFallbackWaiterId_.store(fallbackId, std::memory_order_relaxed);
         // The whole startup restrain expires: restore the ordinary floor and collect the startup garbage
-        startupExpiryWaiterId_ = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
+        auto expiryId = mm_->GetGC()->GetWorkersTaskQueue()->AddBackgroundTaskInWaitList(
             [this]() { NotifyStartupFinished(); }, STARTUP_RESTRAIN_DURATION_MS);
-        LOG_IF(startupExpiryWaiterId_ == taskmanager::INVALID_WAITER_ID, FATAL, GC)
+        LOG_IF(expiryId == taskmanager::INVALID_WAITER_ID, FATAL, GC)
             << "Failed to create task to expire the startup GC restrain";
+        // Atomic with relaxed order reason: exchanged by the teardown release, no ordering
+        // constraints required
+        startupExpiryWaiterId_.store(expiryId, std::memory_order_relaxed);
         LOG(DEBUG, GC) << "Add startup GC restrain task";
     }
 }
@@ -677,17 +695,26 @@ void PandaEtsVM::ReleaseStartupWaitListTasks()
     if (queue == nullptr) {
         return;
     }
-    if (coldStartFallbackWaiterId_ != taskmanager::INVALID_WAITER_ID) {
-        // Signal executes the pending task right away instead of waiting for its expiry
-        queue->SignalWaitList(coldStartFallbackWaiterId_);
+    // Atomic with relaxed order reason: written by PostForkStart and exchanged here and by an
+    // early NotifyColdStartJustFinish on different threads, no ordering constraints required
+    auto fallbackId = coldStartFallbackWaiterId_.exchange(taskmanager::INVALID_WAITER_ID);
+    if (fallbackId != taskmanager::INVALID_WAITER_ID) {
+        queue->SignalWaitList(fallbackId);
     }
-    if (startupExpiryWaiterId_ != taskmanager::INVALID_WAITER_ID) {
-        queue->SignalWaitList(startupExpiryWaiterId_);
+    // Atomic with relaxed order reason: see the fallback exchange above
+    auto expiryId = startupExpiryWaiterId_.exchange(taskmanager::INVALID_WAITER_ID);
+    if (expiryId != taskmanager::INVALID_WAITER_ID) {
+        queue->SignalWaitList(expiryId);
     }
 }
 
 void PandaEtsVM::NotifyColdStartJustFinish()
 {
+    // Atomic with relaxed order reason: stored at the start of VM teardown, no ordering
+    // constraints required here
+    if (isTeardownStarted_.load(std::memory_order_relaxed) || !GetGC()->IsGCRunning()) {
+        return;
+    }
     if (!IsPostFork()) {
         return;
     }
@@ -696,19 +723,24 @@ void PandaEtsVM::NotifyColdStartJustFinish()
     mm_->GetGCTrigger()->JustFinishStartupRestrain(Runtime::GetOptions().GetHeapSizeLimit() /
                                                    JUST_FINISH_STARTUP_FOOTPRINT_DIV);
     LOG(INFO, RUNTIME) << "Cold start finished";
+    auto *queue = mm_->GetGC()->GetWorkersTaskQueue();
+    // Atomic with relaxed order reason: see the exchange in ReleaseStartupWaitListTasks
+    auto fallbackId = coldStartFallbackWaiterId_.exchange(taskmanager::INVALID_WAITER_ID);
+    if (queue != nullptr && fallbackId != taskmanager::INVALID_WAITER_ID) {
+        // The fallback entry is not needed anymore
+        queue->SignalWaitList(fallbackId);
+    }
 }
 
 void PandaEtsVM::NotifyStartupFinished()
 {
-    // Atomic with relaxed order reason: stored under idleNotifyMutex_ during teardown,
-    // no ordering constraints required here
+    // Atomic with relaxed order reason: stored at the start of VM teardown, no ordering
+    // constraints required here
     if (isTeardownStarted_.load(std::memory_order_relaxed) || !GetGC()->IsGCRunning()) {
         return;
     }
     // The fallback task might be starved: finish the skipped young space restore here
-    if (IsPostFork()) {
-        PostForkEnd();
-    }
+    PostForkEnd();
     mm_->GetGCTrigger()->FinishStartupRestrain();
     // Atomic with relaxed order reason: data race with the idle trigger check on the event loop
     // thread, no ordering constraints required
@@ -716,24 +748,15 @@ void PandaEtsVM::NotifyStartupFinished()
     GetGC()->AddGCTask(false, MakePandaUnique<GCTask>(GCTaskCause::STARTUP_COMPLETE_CAUSE));
 }
 
-void PandaEtsVM::HandleIdleNotify(bool isIdleStart, int64_t timestamp, int64_t sleepTime)
-{
-    // Serialize with the teardown stop: either the notification completes before Destroy
-    // proceeds, or it observes the teardown flag and returns
-    os::memory::LockHolder hold(idleNotifyMutex_);
-    // Atomic with relaxed order reason: stored under idleNotifyMutex_ during teardown,
-    // no ordering constraints required here
-    if (isTeardownStarted_.load(std::memory_order_relaxed)) {
-        return;
-    }
-    NotifyIdleState(isIdleStart, timestamp, sleepTime);
-}
-
 void PandaEtsVM::NotifyIdleState(bool isIdleStart, int64_t timestamp, int64_t sleepTime)
 {
     if (!isIdleStart) {
         if (idleStartMs_ != 0) {
-            idleDurationsMs_[idleSamplePos_] = timestamp - idleStartMs_;
+            int64_t idleDurationMs = timestamp - idleStartMs_;
+            if (idleDurationMs < 0) {
+                idleDurationMs = 0;
+            }
+            idleDurationsMs_[idleSamplePos_] = idleDurationMs;
             idleSamplePos_ = (idleSamplePos_ + 1) % IDLE_GC_SAMPLE_COUNT;
             idleSampleCount_ = std::min(idleSampleCount_ + 1, IDLE_GC_SAMPLE_COUNT);
             idleStartMs_ = 0;
@@ -835,6 +858,10 @@ bool PandaEtsVM::TryTriggerLongIdleGc(int64_t timestamp)
     bool inBackground = isInBackground_.load(std::memory_order_relaxed);
     int64_t windowMs = inBackground ? LONG_IDLE_WINDOW_BACKGROUND_MS : LONG_IDLE_WINDOW_FOREGROUND_MS;
     int64_t windowDuration = timestamp - longIdleWindowStartMs_;
+    if (windowDuration < 0) {
+        RestartLongIdleWindow(timestamp);
+        return false;
+    }
     if (windowDuration < windowMs) {
         return false;
     }
@@ -851,6 +878,7 @@ bool PandaEtsVM::TryTriggerLongIdleGc(int64_t timestamp)
         return false;
     }
     if (lastIdleGcMs_ != 0 && timestamp - lastIdleGcMs_ < LONG_IDLE_GC_INTERVAL_MS) {
+        RestartLongIdleWindowIfAged(timestamp, windowMs);
         return false;
     }
     auto *gc = mm_->GetGC();
@@ -860,6 +888,7 @@ bool PandaEtsVM::TryTriggerLongIdleGc(int64_t timestamp)
     size_t footprint = mm_->GetMemStats()->GetFootprintHeap();
     // Atomic with relaxed order reason: data race with GCFinished on the GC thread, no ordering constraints required
     if (footprint < lastIdleGcFootprint_.load(std::memory_order_relaxed) + IDLE_GC_MIN_ALLOC_BYTES) {
+        RestartLongIdleWindowIfAged(timestamp, windowMs);
         return false;
     }
     gc->Trigger(MakePandaUnique<GCTask>(GCTaskCause::IDLE_CAUSE));
@@ -881,14 +910,23 @@ void PandaEtsVM::RestartLongIdleWindow(int64_t timestamp)
     longIdleWindowWakeups_ = 1;
 }
 
+void PandaEtsVM::RestartLongIdleWindowIfAged(int64_t timestamp, int64_t windowMs)
+{
+    if (timestamp - longIdleWindowStartMs_ >= LONG_IDLE_WINDOW_AGING_FACTOR * windowMs) {
+        RestartLongIdleWindow(timestamp);
+    }
+}
+
 void PandaEtsVM::IdleGcBaselineListener::GCFinished(const GCTask &task, [[maybe_unused]] size_t heapSizeBeforeGc,
                                                     size_t heapSize)
 {
-    if (task.reason == GCTaskCause::IDLE_CAUSE) {
-        vm_->UpdateIdleGcBaseline(heapSize);
-    }
+    // IDLE_CAUSE re-baselines the idle tier regardless of type; each baseline is written once
+    bool idleCause = task.reason == GCTaskCause::IDLE_CAUSE;
     switch (task.collectionType) {
         case GCCollectionType::YOUNG:
+            if (idleCause) {
+                vm_->UpdateIdleGcBaseline(heapSize);
+            }
             // A young-only collection (incl. IDLE_YOUNG_CAUSE)
             vm_->UpdateYoungGcBaseline(heapSize);
             break;
@@ -899,6 +937,9 @@ void PandaEtsVM::IdleGcBaselineListener::GCFinished(const GCTask &task, [[maybe_
             vm_->UpdateYoungGcBaseline(heapSize);
             break;
         default:
+            if (idleCause) {
+                vm_->UpdateIdleGcBaseline(heapSize);
+            }
             break;
     }
 }

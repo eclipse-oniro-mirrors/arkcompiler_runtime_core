@@ -2813,6 +2813,10 @@ void G1GC<LanguageConfig>::PostponeGCStart()
 {
     // Lock it to ensure that the operations of PostponeGCStart and PostponeGCEnd do not occur concurrently.
     os::memory::LockHolder lh(postponeGcLock_);
+    if (GC::IsPostponeEnabled()) {
+        // Idempotence: a re-captured origionSize_ would lock the young limit at sensitiveSize_
+        return;
+    }
     regionGarbageRateThreshold_ = 0;
     this->SetFastGCFlag(true);
     if (sensitiveSize_ == 0) {

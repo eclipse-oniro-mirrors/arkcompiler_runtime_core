@@ -455,10 +455,6 @@ public:
 
     void NotifyIdleState(bool isIdleStart, int64_t timestamp, int64_t sleepTime);
 
-    // Entry for the host idle observer: serializes with VM teardown, so an in-flight
-    // notification cannot touch a destroyed VM
-    void HandleIdleNotify(bool isIdleStart, int64_t timestamp, int64_t sleepTime);
-
     void NotifyBackgroundState(bool isInBackground);
 
 protected:
@@ -481,6 +477,9 @@ private:
     bool TryTriggerLongIdleGc(int64_t timestamp);
 
     void RestartLongIdleWindow(int64_t timestamp);
+
+    // Restarts the window once it reaches LONG_IDLE_WINDOW_AGING_FACTOR times the required duration
+    void RestartLongIdleWindowIfAged(int64_t timestamp, int64_t windowMs);
 
     void UpdateIdleGcBaseline(size_t postGcFootprint);
 
@@ -536,6 +535,8 @@ private:
     static constexpr int64_t LONG_IDLE_MAX_BURST_BUSY_MS = 50;
     // At most this many loop wakeups per second inside the long idle window
     static constexpr int64_t LONG_IDLE_MAX_WAKEUPS_PER_SEC = 10;
+    // The window is rolled once its duration reaches this multiple of the required duration
+    static constexpr int64_t LONG_IDLE_WINDOW_AGING_FACTOR = 2;
     static constexpr int64_t MILLISECONDS_IN_SECOND = 1000;
     // Minimum interval between two long idle GCs; the dynamic runtime re-arms for 90 s
     static constexpr int64_t LONG_IDLE_GC_INTERVAL_MS = 90ULL * 1000;
@@ -589,9 +590,9 @@ private:
     // Serializes PostForkEnd (the young limit restore) with concurrent startup callbacks and
     // keeps PostForkEnd idempotent
     os::memory::Mutex postForkMutex_;
-    // Wait-list tasks of the startup GC restrain, saved for the teardown release
-    taskmanager::WaiterId coldStartFallbackWaiterId_ {taskmanager::INVALID_WAITER_ID};
-    taskmanager::WaiterId startupExpiryWaiterId_ {taskmanager::INVALID_WAITER_ID};
+    // Wait-list tasks of the startup GC restrain, released early and at teardown
+    std::atomic<taskmanager::WaiterId> coldStartFallbackWaiterId_ {taskmanager::INVALID_WAITER_ID};
+    std::atomic<taskmanager::WaiterId> startupExpiryWaiterId_ {taskmanager::INVALID_WAITER_ID};
 
     std::array<int64_t, IDLE_GC_SAMPLE_COUNT> idleDurationsMs_ = {};
     std::array<int64_t, IDLE_GC_SAMPLE_COUNT> busyDurationsMs_ = {};
@@ -611,10 +612,7 @@ private:
     // Footprint after the latest collection that emptied the young generation; the short idle
     // young GC only fires for allocation that happened after it
     std::atomic<size_t> lastYoungGcFootprint_ {0};
-    // Serializes the host idle notification with the teardown stop
-    os::memory::Mutex idleNotifyMutex_;
-    // Set under idleNotifyMutex_ at the start of VM teardown: stops the host idle callback
-    // (under the mutex) and the startup expiry callback (atomically, without the mutex)
+    // Set at VM teardown: the startup expiry callback returns early on it
     std::atomic<bool> isTeardownStarted_ {false};
     IdleGcBaselineListener idleGcBaselineListener_;
 

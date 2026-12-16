@@ -84,12 +84,6 @@ std::atomic<bool> g_hybridStackEnabled {false};
 }  // namespace
 
 #if defined(PANDA_TARGET_OHOS)
-namespace {
-// Atomic with relaxed order reason: the callback may be invoked from different host threads;
-// no ordering constraints required
-std::atomic<bool> g_isAppStatePostponeActive {false};
-}  // namespace
-
 // A GC task for the background switch; reports its completion to the freeze coordinator
 // (ArkIdleMonitor in the NAPI layer), which notifies the freeze module exactly once after
 // the background GCs of both runtimes have finished.
@@ -119,17 +113,12 @@ static void AppStateCallback(int state, int64_t timeStamp)
         case AppState::State::SENSITIVE_START:
             if (!etsVm->IsPostFork()) {
                 gc->PostponeGCStart();
-                // Atomic with relaxed order reason: see the declaration of
-                // g_isAppStatePostponeActive
-                g_isAppStatePostponeActive.store(true, std::memory_order_relaxed);
             }
             break;
         case AppState::State::BACKGROUND: {
             LOG(INFO, RUNTIME) << "Application switched to background";
             etsVm->NotifyBackgroundState(true);
-            // Atomic with relaxed order reason: see the declaration of
-            // g_isAppStatePostponeActive
-            if (!etsVm->IsPostFork() && g_isAppStatePostponeActive.exchange(false)) {
+            if (!etsVm->IsPostFork() && gc->IsPostponeEnabled()) {
                 // A sensitive scene can be interrupted by the background switch
                 gc->PostponeGCEnd();
             }
@@ -149,15 +138,12 @@ static void AppStateCallback(int state, int64_t timeStamp)
             LOG(INFO, RUNTIME) << "Application cold start finished";
             // Advance the startup GC restrain state machine (no-op if already advanced by the fallback timer)
             etsVm->NotifyColdStartJustFinish();
-            [[fallthrough]];
+            break;
         case AppState::State::SENSITIVE_END:
             if (!etsVm->IsPostFork()) {
                 // Trigger a postponed GC task into PostponeGCEnd after a high-sensitivity scenario (active UI usage)
                 // if the heap usage reached the heap threashold for GC
                 gc->PostponeGCEnd();
-                // Atomic with relaxed order reason: see the declaration of
-                // g_isAppStatePostponeActive
-                g_isAppStatePostponeActive.store(false, std::memory_order_relaxed);
             }
             break;
         case AppState::State::FOREGROUND:
