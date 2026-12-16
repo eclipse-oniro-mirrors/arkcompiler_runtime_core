@@ -520,7 +520,7 @@ extern "C" ObjectPointerType EtsAsyncCall(Method *method, EtsCoroutine *currentC
     // it StackWalker correctly finds all vregs.
     EtsPromise *promise = EtsPromise::Create(executionCtx);
     if (UNLIKELY(promise == nullptr)) {
-        ThrowOutOfMemoryError(currentCoro, "Cannot allocate Promise");
+        ASSERT(currentCoro->HasPendingException());
         return 0;
     }
     auto promiseRef = vm->GetGlobalObjectStorage()->Add(promise->GetCoreType(), mem::Reference::ObjectType::GLOBAL);

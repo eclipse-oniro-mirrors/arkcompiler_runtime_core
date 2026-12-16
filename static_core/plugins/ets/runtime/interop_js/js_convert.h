@@ -590,9 +590,17 @@ JSCONVERT_UNWRAP(Promise)
 
     [[maybe_unused]] EtsHandleScope s(executionCtx);
     auto *promise = EtsPromise::Create(executionCtx);
+    if (UNLIKELY(promise == nullptr)) {
+        return {};
+    }
     EtsHandle<EtsPromise> hpromise(executionCtx, promise);
-    ASSERT(hpromise.GetPtr() != nullptr);
+    if (UNLIKELY(hpromise.GetPtr() == nullptr)) {
+        return {};
+    }
     EtsHandle<EtsPromiseRef> href(executionCtx, EtsPromiseRef::Create(executionCtx));
+    if (UNLIKELY(href.GetPtr() == nullptr)) {
+        return {};
+    }
     href->SetTarget(executionCtx, hpromise->AsObject());
     hpromise->SetInteropObject(executionCtx, href.GetPtr());
     EtsHandle<EtsObject> etsObject(executionCtx, href->AsObject());
