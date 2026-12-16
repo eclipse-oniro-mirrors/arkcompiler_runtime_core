@@ -50,9 +50,9 @@ class Platform(HapPlatformBase):
 
     @property
     def template(self) -> Optional[GenSettings]:
-        return GenSettings(src={'.ets'},
+        return GenSettings(src={'.ats'},
                            template='ets-hap.j2',
-                           out='.ets',
+                           out='.ats',
                            link_to_src=False)
 
     @property

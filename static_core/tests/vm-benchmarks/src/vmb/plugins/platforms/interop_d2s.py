@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-# Copyright (c) 2025 Huawei Device Co., Ltd.
+# Copyright (c) 2025-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -56,11 +56,11 @@ class Platform(InteropPlatformBase):
                            template=tpl,
                            out=ext,
                            link_to_src=False,
-                           link_to_other_src={'.ets'})
+                           link_to_other_src={'.ats'})
 
     def run_unit(self, bu: BenchUnit) -> None:
         self.es2abc_interop(bu)
-        for lib in bu.libs('.ets'):  # compile ETS imports
+        for lib in bu.libs('.ats'):  # compile ETS imports
             abc = lib.with_suffix('.abc')
             if abc.is_file():
                 continue

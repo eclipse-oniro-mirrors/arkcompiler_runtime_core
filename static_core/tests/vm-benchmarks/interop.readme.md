@@ -41,15 +41,15 @@ A benchmark suite should contain four bench units: dynamic runtime (pure JS), st
 *
 └── feature_name
     ├── bu_feature_name_s2d
-    │   ├── bench_a2j.ets
+    │   ├── bench_a2j.ats
     │   └── test_import.js
     ├── bu_feature_name_d2s
-    │   ├── bench_a2j.ets
+    │   ├── bench_a2j.ats
     │   └── bench_a2j.js
     ├── bu_feature_name_d2d
     │   └── bench_j2j.js
     └── bu_feature_name_s2s
-        └── bench_j2a.ets
+        └── bench_j2a.ats
 
 ```
 

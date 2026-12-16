@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-# Copyright (c) 2025 Huawei Device Co., Ltd.
+# Copyright (c) 2025-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -44,9 +44,9 @@ class Platform(HapEtsPlatform):
 
     @property
     def template(self) -> Optional[GenSettings]:
-        return GenSettings(src={'.ets'},
+        return GenSettings(src={'.ats'},
                            template='ets-hap.j2',
-                           out='.ets',
+                           out='.ats',
                            link_to_src=False,
                            link_to_other_src={'.ts', '.js'})
 

@@ -148,8 +148,9 @@ class BenchGenerator:
         return seamless_paths
 
     @staticmethod
-    def check_common_files(full: Path, lang_name: str, includes: List[str]) -> str:
-        """Check if there is 'common' code at ../common/ets/*.ets.
+    def check_common_files(full: Path, lang_name: str,
+                           ext: str, includes: List[str]) -> str:
+        """Check if there is 'common' code at ../common/ets/*.ats.
 
         This feature is actually meaningless now
         and added only for the compatibility with existing tests
@@ -172,7 +173,7 @@ class BenchGenerator:
             full.parent.parent.parent.joinpath('common', lang_name)
         if common.is_dir():
             log.trace('Common dir: %s', common)
-            for p in common.glob(f'*.{lang_name}'):
+            for p in common.glob(f'*{ext}'):
                 log.trace('Common file: %s', p)
                 with open(p, 'r', encoding="utf-8") as f:
                     src += f.read()
@@ -245,7 +246,7 @@ class BenchGenerator:
         values.imports = BenchGenerator.process_imports(
             lang_impl, values.imports, bench_dir, src)
         values.common = BenchGenerator.check_common_files(
-            src.full, lang_impl.short_name, values.includes)
+            src.full, lang_impl.short_name, lang_impl.ext, values.includes)
         seamless_paths = BenchGenerator.process_seamless(
             lang_impl, values.seamless, src)
         tpl_values = asdict(values)
