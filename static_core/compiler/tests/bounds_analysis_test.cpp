@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -173,6 +173,9 @@ TEST_F(BoundsAnalysisTest, OverflowTest)
     ASSERT_EQ(BoundsRange::MulWithOverflowCheck(INT64_MAX, -2L), std::nullopt);
     ASSERT_EQ(BoundsRange::MulWithOverflowCheck(INT64_MIN, INT64_MAX), std::nullopt);
     ASSERT_EQ(BoundsRange::MulWithOverflowCheck(INT64_MIN, 2U), std::nullopt);
+    ASSERT_EQ(BoundsRange::MulWithOverflowCheck(INT64_MIN, -1L), std::nullopt);
+    ASSERT_EQ(BoundsRange::MulWithOverflowCheck(-1L, INT64_MIN), std::nullopt);
+    ASSERT_EQ(BoundsRange::MulWithOverflowCheck(INT64_MIN, 1U), INT64_MIN);
 
     ASSERT_EQ(BoundsRange::DivWithOverflowCheck(INT64_MIN, -1L), std::nullopt);
 

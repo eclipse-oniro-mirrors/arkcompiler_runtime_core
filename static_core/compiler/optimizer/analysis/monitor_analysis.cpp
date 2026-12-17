@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -19,7 +19,7 @@
 #include "compiler_logger.h"
 
 namespace ark::compiler {
-void MonitorAnalysis::MarkedMonitorRec(BasicBlock *bb, int32_t numMonitors)
+void MonitorAnalysis::MarkedMonitorRec(BasicBlock *bb, int32_t numMonitors, Marker marker)
 {
     ASSERT(numMonitors >= 0);
     if (numMonitors > 0) {
@@ -61,10 +61,10 @@ void MonitorAnalysis::MarkedMonitorRec(BasicBlock *bb, int32_t numMonitors)
         if (checkNonCatchOnly_ && succ->IsCatch()) {
             continue;
         }
-        if (succ->SetMarker(marker_)) {
+        if (succ->SetMarker(marker)) {
             continue;
         }
-        MarkedMonitorRec(succ, numMonitors);
+        MarkedMonitorRec(succ, numMonitors, marker);
     }
 }
 
@@ -75,15 +75,18 @@ bool MonitorAnalysis::RunImpl()
     enteredMonitorsCount_ = allocator->New<ArenaVector<uint32_t>>(allocator->Adapter());
     ASSERT(enteredMonitorsCount_ != nullptr);
     enteredMonitorsCount_->resize(GetGraph()->GetVectorBlocks().size());
-    marker_ = GetGraph()->NewMarker();
+    // The holder returns the marker to the graph on every exit path, including the early returns
+    // below: a leaked marker would exhaust the graph's marker pool for later passes.
+    MarkerHolder markerHolder(GetGraph());
+    auto marker = markerHolder.GetMarker();
     for (auto bb : GetGraph()->GetBlocksRPO()) {
         if (checkNonCatchOnly_ && bb->IsCatch()) {
             continue;
         }
-        if (bb->SetMarker(marker_)) {
+        if (bb->SetMarker(marker)) {
             continue;
         }
-        MarkedMonitorRec(bb, 0);
+        MarkedMonitorRec(bb, 0, marker);
         if (incorrectMonitors_) {
             return false;
         }
@@ -107,7 +110,6 @@ bool MonitorAnalysis::RunImpl()
             }
         }
     }
-    GetGraph()->EraseMarker(marker_);
     return true;
 }
 }  // namespace ark::compiler

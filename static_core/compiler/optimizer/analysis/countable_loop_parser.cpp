@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -240,7 +240,9 @@ std::optional<uint64_t> CountableLoopParser::GetLoopIterationsForShl(const Count
         testValue--;
     }
     uint64_t count = 0;
-    do {
+    // Check the loop condition before counting the first iteration: when it fails immediately
+    // (for example, init == test with CC_LT), the loop body never executes and the count is 0.
+    while (initValue <= testValue) {
         count++;
         testValue >>= loopInfo.constStep;
         maxValue >>= loopInfo.constStep;
@@ -248,7 +250,7 @@ std::optional<uint64_t> CountableLoopParser::GetLoopIterationsForShl(const Count
             // overflow
             return std::nullopt;
         }
-    } while (initValue <= testValue);
+    }
     return count;
 }
 

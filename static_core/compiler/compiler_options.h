@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -20,6 +20,7 @@
 #include "libarkbase/utils/pandargs.h"
 #include "libarkbase/utils/arch.h"
 #include "libarkbase/cpu_features.h"
+#include "libarkbase/os/mutex.h"
 #include "compiler_options_gen.h"
 
 #include <regex>
@@ -65,6 +66,7 @@ public:
 
     void SetCompilerRegex(const std::string &newRegexPattern)
     {
+        os::memory::LockHolder lock {regexLock_};
         ASSERT(!WasSetCompilerRegexWithSignature());
         Options::SetCompilerRegex(newRegexPattern);
         regex_ = newRegexPattern;
@@ -73,6 +75,10 @@ public:
     template <typename T>
     bool MatchesRegex(const T &methodName)
     {
+        // regex_ is lazily initialized here and can be replaced by SetCompilerRegex on another
+        // thread, so the whole body (including the fast path and the match itself) runs under the
+        // lock to serialize the accesses instead of racing on them.
+        os::memory::LockHolder lock {regexLock_};
         if (!WasSetCompilerRegex() && !WasSetCompilerRegexWithSignature()) {
             return true;
         }
@@ -150,6 +156,7 @@ private:
     }
 
     // `--compiler-regex`:
+    os::memory::Mutex regexLock_;
     std::regex regex_;
     bool regexInitialized_ {false};
     std::bitset<CPU_FEATURES_NUM> features_;

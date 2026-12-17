@@ -20,6 +20,19 @@
 namespace ark::compiler {
 class RuntimeInterface;
 
+AotManager::~AotManager()
+{
+    // Runtime uninstalls its signal handlers before destroying the class linker (and with it this
+    // manager), so no lock-free snapshot reader can be in flight while the snapshots are freed.
+    // Atomic with relaxed order reason: this load cannot race with InAotFileRange/HasAotFiles
+    // because signal handlers are already removed; only the pointer value is needed for deletion.
+    auto *codeRanges = aotCodeRanges_.load(std::memory_order_relaxed);
+    delete codeRanges;
+    for (auto *retired : retiredCodeRanges_) {
+        delete retired;
+    }
+}
+
 Expected<bool, std::string> AotManager::AddFile(const std::string &fileName, RuntimeInterface *runtime, uint32_t gcType,
                                                 bool force)
 {
@@ -43,6 +56,11 @@ Expected<bool, std::string> AotManager::AddFile(const std::string &fileName, Run
     for (auto header : aotFile.Value()->FileHeaders()) {
         LOG(DEBUG, AOT) << "  " << aotFile.Value()->GetString(header.fileNameStr);
     }
+    os::memory::LockHolder lock {aotFilesLock_};
+    // Re-check under the lock: another thread may have added this file while we were opening it.
+    if (GetFileLocked(fileName) != nullptr) {
+        return true;
+    }
     aotFiles_.push_back(std::move(aotFile.Value()));
     auto &aotInsertFile = aotFiles_[aotFiles_.size() - 1];
     for (auto header : aotInsertFile->FileHeaders()) {
@@ -54,6 +72,7 @@ Expected<bool, std::string> AotManager::AddFile(const std::string &fileName, Run
             filesMap_.emplace(std::make_pair(pfName, AotPandaFile(aotInsertFile.get(), fileHeader)));
         }
     }
+    PublishCodeRangesLocked();
     EVENT_AOT_MANAGER(fileName, events::AotManagerAction::ADDED);
     return true;
 }
@@ -63,6 +82,7 @@ const AotPandaFile *AotManager::FindPandaFile(const std::string &fileName)
     if (fileName.empty()) {
         return nullptr;
     }
+    os::memory::LockHolder lock {aotFilesLock_};
     auto it = filesMap_.find(fileName);
     if (it != filesMap_.end()) {
         return &it->second;
@@ -75,11 +95,17 @@ const AotPandaFile *AotManager::FindPandaFile(const std::string &fileName)
 // same file is opened twice and the loader reuses the same mapping, so
 // InitializeGot() re-walks GOT slots already patched with runtime pointers and
 // reads a pointer as a slot type. Keep --paoc-output equal to the final load path.
-const AotFile *AotManager::GetFile(const std::string &fileName) const
+const AotFile *AotManager::GetFileLocked(const std::string &fileName) const
 {
     auto res = std::find_if(aotFiles_.begin(), aotFiles_.end(),
                             [&fileName](auto &file) { return fileName == file->GetFileName(); });
     return res == aotFiles_.end() ? nullptr : (*res).get();
+}
+
+const AotFile *AotManager::GetFile(const std::string &fileName) const
+{
+    os::memory::LockHolder lock {aotFilesLock_};
+    return GetFileLocked(fileName);
 }
 
 void AotManager::UpdatePandaFilesSnapshot(const panda_file::File *pf, ClassLinkerContext *ctx, bool isArkAot)
@@ -225,6 +251,7 @@ void AotManager::VerifyClassHierarchy()
         return false;
     };
 
+    os::memory::LockHolder filesLock {aotFilesLock_};
     for (auto &curAotFile : aotFiles_) {
         verifyAot(curAotFile);
     }
@@ -292,6 +319,26 @@ void AotManager::ParseClassContextToFileLocked(std::string_view context) REQUIRE
     pathEnd = context.find(AotClassContextCollector::HASH_DELIMETER, start);
     ASSERT(pathEnd != std::string_view::npos);
     profiledPandaFiles_.insert(std::string(context.substr(start, pathEnd - start)));
+}
+
+void AotManager::PublishCodeRangesLocked()
+{
+    auto *snapshot = new AotCodeRanges;
+    snapshot->ranges.reserve(aotFiles_.size());
+    for (const auto &file : aotFiles_) {
+        snapshot->ranges.emplace_back(reinterpret_cast<uintptr_t>(file->GetCode()),
+                                      static_cast<uintptr_t>(file->GetCodeSize()));
+    }
+    // Atomic with relaxed order reason: reads the previous snapshot pointer
+    // under aotFilesLock_ for later deletion; the mutex serializes stores,
+    // so no additional ordering is required.
+    auto *retired = aotCodeRanges_.load(std::memory_order_relaxed);
+    // Atomic with release order reason: pairs with the acquire load in InAotFileRange/HasAotFiles
+    // so lock-free readers also observe the fully constructed snapshot.
+    aotCodeRanges_.store(snapshot, std::memory_order_release);
+    if (retired != nullptr) {
+        retiredCodeRanges_.push_back(retired);
+    }
 }
 
 bool AotClassContextCollector::operator()(const panda_file::File &pf)
