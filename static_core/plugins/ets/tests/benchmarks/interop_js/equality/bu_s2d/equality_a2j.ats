@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -15,8 +15,9 @@
 
 /**
  * @State
- * @Import { Values } from '../bu_d2s/libValues.ets'
- * @Tags interop, s2s
+ * @Import { jsNumber,jsBigint,jsBoolean,jsNull,jsUndefined } from '../../shared/js/libValues.js'
+ * @Import { jsString,jsObj,jsObjCopy,jsObjOther } from '../../shared/js/libValues.js'
+ * @Tags interop, s2d
  */
 class equality {
 
@@ -27,7 +28,7 @@ class equality {
      * @Benchmark
      */
     compareNumber(): boolean {
-        return this.comparison(Values.etsNum, Values.etsNum, this.equal);
+        return this.comparison<number>(jsNumber, jsNumber, this.equal);
     }
 
     /**
@@ -35,18 +36,18 @@ class equality {
      */
     comparePrimitive(): boolean {
         let res = true;
-        res &= this.comparison(Values.etsBigint, Values.etsBigint, this.equal);
-        res &= this.comparison(Values.etsBoolean, Values.etsBoolean, this.equal);
-        res &= this.comparison(Values.etsNull, Values.etsNull, this.equal);
-        res &= this.comparison(Values.etsUndefined, Values.etsUndefined, this.equal);
+        res &= this.comparison(jsBigint, jsBigint, this.equal);
+        res &= this.comparison(jsBoolean, jsBoolean, this.equal);
+        res &= this.comparison(jsNull, jsNull, this.equal);
+        res &= this.comparison(jsUndefined, jsUndefined, this.equal);
         return res;
-    }
+    };
 
     /**
      * @Benchmark
      */
     compareString(): boolean {
-        return this.comparison(Values.etsString, Values.etsString, this.equal);
+        return this.comparison(jsString, jsString, this.equal);
     }
 
     /**
@@ -54,10 +55,21 @@ class equality {
      */
     compareObject(): boolean {
         let res = true;
-        res &= this.comparison(Values.etsObj, Values.etsObj, this.equal);
-        res &= this.comparison(Values.etsObj, Values.etsObjCopy, this.equal);
-        res &= this.comparison(Values.etsObj, Values.etsObjOther, this.noEqual);
+        res &= this.comparison(jsObj, jsObj, this.equal);
+        res &= this.comparison(jsObj, jsObjCopy, this.equal);
+        res &= this.comparison(jsObj, jsObjOther, this.noEqual);
         return res;
+    }
+
+
+    comparisonObject(valueA: JSValue, valueB: JSValue, compare: string): boolean {
+        if (compare == this.equal && valueA !== valueB) {
+            throw Error();
+        }
+        if (compare == this.noEqual && valueA === valueB) {
+            throw Error();
+        }
+        return true;
     }
 
     comparison<T>(valueA: T, valueB: T, compare: string): boolean {
@@ -69,4 +81,5 @@ class equality {
         }
         return true;
     }
+
 }

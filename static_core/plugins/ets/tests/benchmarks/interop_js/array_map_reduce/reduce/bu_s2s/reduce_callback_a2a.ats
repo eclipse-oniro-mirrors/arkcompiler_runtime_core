@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -15,10 +15,11 @@
 
 /**
  * @State
- * @Import { sumFunction } from './libImport.ts'
- * @Tags interop, s2d
+ * @Import { sumFunction } from '../bu_d2s/libImport.ats'
+ * @Tags interop, s2s
  */
 class reduceCallback {
+
     zero: number = 0;
     min: number = 0;
     max: number = 9999999;
@@ -44,7 +45,7 @@ class reduceCallback {
      * @Benchmark
      */
     test(): number {
-        this.sumArray = this.testArray.reduce<number>((acc: number, curr: number): number => sumFunction(acc, curr), this.zero);
+        this.sumArray = this.testArray.reduce<number>(sumFunction, this.zero);
         return this.sumArray;
     }
 }
