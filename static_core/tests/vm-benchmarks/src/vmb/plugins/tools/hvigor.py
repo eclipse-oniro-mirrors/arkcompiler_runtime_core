@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-# Copyright (c) 2025 Huawei Device Co., Ltd.
+# Copyright (c) 2025-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -191,8 +191,8 @@ class Tool(ToolBase):
         icon_app = bu.path.joinpath('AppScope', 'resources', 'base', 'media', 'app_icon.png')
         copy_file(icon_src, icon)
         copy_file(icon_src, icon_app)
-        # Index.ets
-        index_ets_src = self.resource_dir.joinpath('Index.ets')
+        # Index.ats (source) -> Index.ets (HAP entry page, required by HAP structure)
+        index_ets_src = self.resource_dir.joinpath('Index.ats')
         index_ets = bu.path.joinpath('entry', 'src', 'main', 'ets', 'pages', 'Index.ets')
         copy_file(index_ets_src, index_ets)
         self.sh.run(f'{self.hvigorw} -d --mode module -p module={self.mod_name}@default '
