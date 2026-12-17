@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -13,18 +13,22 @@
  * limitations under the License.
  */
 
+// Note: All tests return ets type `Object` i.e. `JSValue`
+
+
 /**
  * @State
- * @Import { ValuesHolder } from '../bu_d2s/libValuesHolder.ets'
- * @Tags interop, s2s
+ * @Import {jsNumber,jsByte,jsShort,jsInt,jsLong,jsFloat,jsDouble} from '../../shared/js/libValues.js'
+ * @Import {jsBigint,jsBoolean,jsNull,jsUndefined,jsString} from '../../shared/js/libValues.js'
+ * @Tags interop, s2d
  */
 class getValue {
 
     /**
      * @Benchmark
      */
-    getNumber(): number {
-        let numVal = ValuesHolder.etsNumber;
+    getNumber(): Object {
+        let numVal = jsNumber;
         return numVal;
     };
 
@@ -32,90 +36,89 @@ class getValue {
     /**
      * @Benchmark
      */
-    getByte(): byte {
-        let byteVal = ValuesHolder.etsByte;
+    getByte(): Object {
+        let byteVal = jsByte;
         return byteVal;
     };
 
     /**
      * @Benchmark
      */
-    getShort(): short {
-        let shortVal = ValuesHolder.etsShort;
+    getShort(): Object {
+        let shortVal = jsShort;
         return shortVal;
     };
 
     /**
      * @Benchmark
      */
-    getInt(): int {
-        let intVal = ValuesHolder.etsInt;
+    getInt(): Object {
+        let intVal = jsInt;
         return intVal;
     };
 
     /**
      * @Benchmark
      */
-    getLong(): long {
-        let longVal = ValuesHolder.etsLong;
+    getLong(): Object {
+        let longVal = jsLong;
         return longVal;
     };
 
     /**
      * @Benchmark
      */
-    getFloat(): float {
-        let floatVal = ValuesHolder.etsFloat;
+    getFloat(): Object {
+        let floatVal = jsFloat;
         return floatVal;
     };
 
     /**
      * @Benchmark
      */
-    getDouble(): double {
-        let doubleVal = ValuesHolder.etsDouble;
+    getDouble(): Object {
+        let doubleVal = jsDouble;
         return doubleVal;
     };
 
     /**
      * @Benchmark
      */
-    getBigInt(): bigint {
-        let bigIntVal = ValuesHolder.etsBigint;
+    getBigInt(): Object {
+        let bigIntVal = jsBigint;
         return bigIntVal;
     };
 
     /**
      * @Benchmark
      */
-    getBool(): boolean {
-        let boolVal = ValuesHolder.etsBoolean;
+    getBool(): Object {
+        let boolVal = jsBoolean;
         return boolVal;
     };
 
     /**
      * @Benchmark
      */
-    getUndefined(): undefined {
-        let undefinedVal = ValuesHolder.etsUndefined;
+    getUndefined(): Object {
+        let undefinedVal = jsUndefined;
         return undefinedVal;
     };
 
     /**
      * @Benchmark
      */
-    getNull(): null {
-        let nullVal = ValuesHolder.etsNull;
+    getNull(): Object {
+        let nullVal = jsNull;
         return nullVal;
     };
 
     /**
      * @Benchmark
      */
-    getString(): string {
-        let strVal = ValuesHolder.etsString;
+    getString(): Object {
+        let strVal = jsString;
         return strVal;
     };
-
 
 }
