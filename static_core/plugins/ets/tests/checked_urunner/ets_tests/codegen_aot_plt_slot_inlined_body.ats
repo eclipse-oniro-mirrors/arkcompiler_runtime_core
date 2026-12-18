@@ -1,0 +1,60 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Check that AOT also resolves the PLT slot of a compiler-synthesized
+// cross-file CallStatic (std.core.StringBuilder::<ctor>) that survives INSIDE
+// an inlined body.
+//
+// This is the inlined-body variant of codegen_aot_plt_slot_noninlined.ats.
+// For this instruction SaveState::GetCallerInst() != nullptr, so the code path
+// that takes the call target as the callee is never reached: the old code used
+// the inlinee's method (same panda file as the compiled method), kept
+// INVALID_FILE_INDEX and emitted a bare slot (hi32 == 0). At runtime
+// CallStaticPltResolver treats the etsstdlib-coordinate id as a local entity id
+// and aborts with "Invalid file offset".
+//
+// `inner` is inlined into `outer`, `outer` is blacklisted so that its own graph
+// is compiled and executed, and the ctor is never manually inlined.
+
+//! CHECKER      AOT. Cross-file StringBuilder::<ctor> inside an inlined body keeps a resolvable PLT slot
+//! SKIP_IF      @architecture == "arm32"
+//! RUN_PAOC     options: "--compiler-inlining-blacklist='codegen_aot_plt_slot_inlined_body.ETSGLOBAL::outer," +
+//!                       "std.core.StringBuilder::<ctor>'" +
+//!                       " --compiler-regex=.*outer.*"
+//!
+//! METHOD       "codegen_aot_plt_slot_inlined_body.ETSGLOBAL::outer"
+//! PASS_AFTER   "SimplifyStringBuilder"
+//! INST_COUNT   "StringBuilder::<ctor>", 1
+//! PASS_AFTER   "ReserveStringBuilderBuffer"
+//! INST_COUNT   "StringBuilder::<ctor>", 1
+//! PASS_AFTER   "Codegen"
+//! INST_COUNT   "StringBuilder::<ctor>", 1
+//! RUN          entry: "codegen_aot_plt_slot_inlined_body.ETSGLOBAL::main"
+
+function inner(n: int): int {
+    let sb = "";
+    for (let i = 0; i < n; i++) {
+        sb += String.fromCharCode(65 + (i & 1));
+    }
+    return sb.length;
+}
+
+function outer(n: int): int {
+    return inner(n);
+}
+
+function main(): void {
+    console.println(outer(3).toString());
+}

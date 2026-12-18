@@ -3465,6 +3465,17 @@ public:
         return GetField<IsNativeExceptionFlag>();
     }
 
+    void SetCallMethodIdInCalleeFile(uint32_t id)
+    {
+        SetCallMethodId(id);
+        SetField<IsCalleeFileIdFlag>(true);
+    }
+
+    bool IsCallMethodIdInCalleeFile() const
+    {
+        return GetField<IsCalleeFileIdFlag>();
+    }
+
     PANDA_PUBLIC_API Inst *Clone(const Graph *targetGraph) const override;
 
     bool IsRuntimeCall() const override
@@ -3479,7 +3490,8 @@ public:
 protected:
     using IsNativeFlag = LastField::NextFlag;
     using IsNativeExceptionFlag = IsNativeFlag::NextFlag;
-    using LastField = IsNativeExceptionFlag;
+    using IsCalleeFileIdFlag = IsNativeExceptionFlag::NextFlag;
+    using LastField = IsCalleeFileIdFlag;
 };
 
 // NOLINTNEXTLINE(fuchsia-multiple-inheritance)

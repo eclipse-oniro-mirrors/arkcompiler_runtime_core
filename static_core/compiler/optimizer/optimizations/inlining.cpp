@@ -325,7 +325,7 @@ bool Inlining::TryInline(CallInst *callInst)
             // Otherwise, leave the method id as is because:
             // 1. In aot mode the new method id can refer to a method from a different file
             // 2. In jit mode the method id does not matter
-            callInst->SetCallMethodId(GetGraph()->GetRuntime()->GetMethodId(ctx.method));
+            callInst->SetCallMethodIdInCalleeFile(GetGraph()->GetRuntime()->GetMethodId(ctx.method));
         }
         callInst->SetCallMethod(ctx.method);
         if (callInst->GetOpcode() == Opcode::CallResolvedVirtual) {
@@ -706,7 +706,7 @@ bool Inlining::DoInlinePolymorphic(CallInst *callInst, ArenaVector<RuntimeInterf
 
         // Create Call.inlined
         CallInst *newCallInst = CloneVirtualCallInst(callInst, GetGraph());
-        newCallInst->SetCallMethodId(runtime->GetMethodId(ctx.method));
+        newCallInst->SetCallMethodIdInCalleeFile(runtime->GetMethodId(ctx.method));
         newCallInst->SetCallMethod(ctx.method);
         auto inlGraph = BuildGraph(&ctx, callInst, newCallInst);
         if (inlGraph.graph == nullptr) {
@@ -977,7 +977,7 @@ bool Inlining::TryInlineExternalAot(CallInst *callInst, InlineContext *ctx)
     auto method = ctx->method;
     auto runtime = GetGraph()->GetRuntime();
     // Call instruction is already inlined, so change its call id to the resolved method.
-    callInst->SetCallMethodId(runtime->GetMethodId(method));
+    callInst->SetCallMethodIdInCalleeFile(runtime->GetMethodId(method));
     callInst->SetCallMethod(method);
 
     auto callBb = callInst->GetBasicBlock();
@@ -1094,7 +1094,7 @@ bool Inlining::DoInlineMethod(CallInst *callInst, InlineContext *ctx)
     vregsCount_ += graphInl.graph->GetVRegsCount();
 
     // Call instruction is already inlined, so change its call id to the resolved method.
-    callInst->SetCallMethodId(runtime->GetMethodId(method));
+    callInst->SetCallMethodIdInCalleeFile(runtime->GetMethodId(method));
     callInst->SetCallMethod(method);
 
     auto callContBb = callBb->SplitBlockAfterInstruction(callInst, false);

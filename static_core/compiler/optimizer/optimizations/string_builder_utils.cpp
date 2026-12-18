@@ -983,6 +983,7 @@ CallInst *CreateStringBuilderDefaultConstructorCall(Graph *graph, Inst *instance
     auto methodId = runtime->GetMethodId(method);
 
     auto ctorCall = graph->CreateInstCallStatic(DataType::VOID, instance->GetPc(), methodId, method);
+    ctorCall->SetCallMethodIdInCalleeFile(methodId);
     ASSERT(ctorCall->RequireState());
 
     auto saveStateClone = CopySaveState(graph, saveState);

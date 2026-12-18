@@ -1,0 +1,49 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+//! CHECKER      Hoist toString out of the outer loop and clean up inner-loop save states referencing erased instructions
+//! SKIP_IF      @architecture == "arm32"
+//! RUN_PAOC     options: ""
+//! METHOD       "build"
+//! PASS_AFTER   "HybridStringsOptimization"
+//! INST_COUNT   "NewObject", 5
+//! INST_COUNT   "Intrinsic.StdCoreSbToString", 5
+//! PASS_AFTER   "SimplifyStringBuilder"
+//! INST_COUNT   "NewObject", 1
+//! INST_COUNT   "Intrinsic.StdCoreSbToString", 1
+//! INST_COUNT   "Intrinsic.StdCoreSbAppendString3", 1
+//! RUN          entry: "ets_string_builder_nested_loops.ETSGLOBAL::main"
+
+function build(n: int): string {
+    let s = '';
+    for (let y = 0; y < n; y++) {
+        s += '[';
+        for (let x = 0; x < n; x++) {
+            s += '[' + x + '],';
+        }
+        s += '],';
+    }
+    return s;
+}
+
+class NestedLoopsBench {
+    static run(): void {
+        console.println(build(10).length);
+    }
+}
+
+function main() {
+    NestedLoopsBench.run()
+}

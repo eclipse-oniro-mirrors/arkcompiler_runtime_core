@@ -606,6 +606,31 @@ TEST_F(InstTest, Flags)
     ASSERT_EQ(inst->GetFlagsMask(), (initialMask | inst_flags::ALLOC) & ~inst_flags::LOAD);
 }
 
+TEST_F(InstTest, CallMethodIdInCalleeFileFlag)
+{
+    GRAPH(GetGraph())
+    {
+        PARAMETER(0U, 0U).ref();
+        BASIC_BLOCK(2U, -1L)
+        {
+            INST(1U, Opcode::SaveState).Inputs(0U).SrcVregs({0U});
+            INST(2U, Opcode::CallStatic).v0id().InputsAutoType(0U, 1U);
+            INST(3U, Opcode::ReturnVoid);
+        }
+    }
+
+    auto *call = INS(2U).CastToCallStatic();
+    ASSERT_FALSE(call->IsCallMethodIdInCalleeFile());
+
+    call->SetCallMethodIdInCalleeFile(42U);
+    ASSERT_TRUE(call->IsCallMethodIdInCalleeFile());
+    ASSERT_EQ(call->GetCallMethodId(), 42U);
+
+    auto *clone = call->Clone(GetGraph())->CastToCallStatic();
+    ASSERT_TRUE(clone->IsCallMethodIdInCalleeFile());
+    ASSERT_EQ(clone->GetCallMethodId(), 42U);
+}
+
 TEST_F(InstTest, LoadGCEntrypointClone)
 {
     auto *bb0 = GetGraph()->CreateEmptyBlock();

@@ -998,6 +998,14 @@ uint32_t Codegen::GetAOTBinaryFileSnapshotIndexForInst([[maybe_unused]] const In
         method = inst->CastToLoadClass()->GetMethod();
     } else if (inst->GetOpcode() == Opcode::LoadAndInitClass) {
         method = inst->CastToLoadAndInitClass()->GetMethod();
+    } else if (inst->GetOpcode() == Opcode::CallStatic && inst->CastToCallStatic()->IsCallMethodIdInCalleeFile()) {
+        // CallStatic ids come in two coordinate systems: calls built from bytecode carry an id of the file owning
+        // the call-site bytecode, while calls synthesized by compiler passes (and calls whose id was rewritten to the
+        // resolved method on inlining) carry the callee's own-file id. The latter is recorded by the flag, so only
+        // such calls resolve the PLT slot against the callee's own file; the former keep the save-state logic below,
+        // matching the id to the file of the inlined body (or to the compiled method's file).
+        method = inst->CastToCallStatic()->GetCallMethod();
+        ASSERT(method != nullptr);
     } else {
         // GetCallMethod() of CallInst (call target) and ResolveVirtualInst (interface method) may point to different
         // files than the inlined code's actual source.

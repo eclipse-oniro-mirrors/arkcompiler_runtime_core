@@ -218,7 +218,8 @@ bool TryInsertCallInst(IntrinsicInst *intrinsic, RuntimeInterface::ClassPtr klas
     auto type = IS_STORE ? DataType::VOID : intrinsic->GetType();
     auto pc = intrinsic->GetPc();
 
-    auto call = graph->CreateInstCallVirtual(type, pc, runtime->GetMethodId(method));
+    auto methodId = runtime->GetMethodId(method);
+    auto call = graph->CreateInstCallVirtual(type, pc, methodId);
     call->SetCallMethod(method);
     size_t numInputs = IS_STORE ? 3 : 2;
     call->ReserveInputs(numInputs);
@@ -498,8 +499,10 @@ static Inst *CreateValueOfCall(IntrinsicInst *intrinsic, Inst *input, Graph *gra
         return nullptr;
     }
     auto saveStateClone = CopySaveState(graph, saveStateInst->CastToSaveState());
-    auto callStaticInst = graph->CreateInstCallStatic(runtime->GetMethodReturnType(valueOf), intrinsic->GetPc(),
-                                                      runtime->GetMethodId(valueOf), valueOf);
+    auto valueOfId = runtime->GetMethodId(valueOf);
+    auto callStaticInst =
+        graph->CreateInstCallStatic(runtime->GetMethodReturnType(valueOf), intrinsic->GetPc(), valueOfId, valueOf);
+    callStaticInst->SetCallMethodIdInCalleeFile(valueOfId);
     callStaticInst->SetInputs(graph->GetAllocator(),
                               {{nullCheckInst, nullCheckInst->GetType()}, {saveStateClone, saveStateClone->GetType()}});
     nullCheckInst->InsertAfter(callStaticInst->GetSaveState());
