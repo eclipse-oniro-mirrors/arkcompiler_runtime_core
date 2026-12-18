@@ -22,6 +22,12 @@ fixed_regmap = Regmap.new({
 })
 handler_regmap = $full_regmap + fixed_regmap
 
+if Options.arm64?
+  $handler_pc_mask = $panda_mask - fixed_regmap[:pc]
+else
+  $handler_pc_mask = $panda_mask
+end
+
 def check_regmap(lhs, rhs, name)
   regs_intersection = lhs.data.values & rhs.data.values
   raise "Fixed register numbers should not intersect with '#{name}' registers" unless regs_intersection.empty?
@@ -2508,7 +2514,7 @@ end
 function(:ExecuteImplFast,
          params: { 'tr' => 'ptr', 'pc' => 'ptr', 'frame' => 'ptr', 'dispatch_table' => 'ptr' },
          regmap: handler_regmap,
-         regalloc_set: $panda_mask,
+         regalloc_set: $handler_pc_mask,
          mode: [:InterpreterEntry],
          validate: InterpreterValidation) do
   # Arm32 is not supported
@@ -2545,7 +2551,7 @@ end
 function(:ExecuteImplFastEH,
          params: { 'tr' => 'ptr', 'pc' => 'ptr', 'frame' => 'ptr', 'dispatch_table' => 'ptr' },
          regmap: handler_regmap,
-         regalloc_set: $panda_mask,
+         regalloc_set: $handler_pc_mask,
          mode: [:InterpreterEntry],
          validate: InterpreterValidation) do
   # Arm32 is not supported
@@ -2594,7 +2600,7 @@ Panda.instructions.each do |i|
 
   function("HANDLE_FAST_#{handler_name}",
            regmap: handler_regmap,
-           regalloc_set: $panda_mask,
+           regalloc_set: $handler_pc_mask,
            mode: mode,
            lang: lang,
            validate: InterpreterValidation) do
@@ -3411,7 +3417,7 @@ end
 Panda.prefixes.each do |p|
   function("HANDLE_FAST_#{p.handler_name}",
            regmap: handler_regmap,
-           regalloc_set: $panda_mask,
+           regalloc_set: $handler_pc_mask,
            mode: [:Interpreter],
            validate: InterpreterValidation) do
     # Arm32 is not supported
@@ -3444,7 +3450,7 @@ end
 
 function(:HANDLE_FAST_INVALID,
          regmap: handler_regmap,
-         regalloc_set: $panda_mask,
+         regalloc_set: $handler_pc_mask,
          mode: [:Interpreter],
          validate: InterpreterValidation) do
   Intrinsic(:UNREACHABLE).Terminator.void
@@ -3452,7 +3458,7 @@ end
 
 function(:HANDLE_FAST_EXCEPTION,
          regmap: handler_regmap,
-         regalloc_set: $panda_mask,
+         regalloc_set: $handler_pc_mask,
          mode: [:Interpreter],
          validate: InterpreterValidation) do
   # Arm32 is not supported
@@ -3486,7 +3492,7 @@ end
 
 function(:HANDLE_FAST_DEBUG_SWITCH,
          regmap: handler_regmap,
-         regalloc_set: $panda_mask,
+         regalloc_set: $handler_pc_mask,
          mode: [:Interpreter],
          validate: InterpreterValidation) do
   # Arm32 is not supported

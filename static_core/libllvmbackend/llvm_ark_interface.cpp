@@ -149,6 +149,16 @@ const char *LLVMArkInterface::GetFramePointerRegister() const
     }
 }
 
+const char *LLVMArkInterface::GetInterpPcRegister() const
+{
+    switch (LLVMArchToArkArch(triple_.getArch())) {
+        case Arch::AARCH64:
+            return "x20";
+        default:
+            UNREACHABLE();
+    }
+}
+
 void LLVMArkInterface::PutCalleeSavedRegistersMask(llvm::StringRef method, RegMasks masks)
 {
     calleeSavedRegisters_.insert({method, masks});

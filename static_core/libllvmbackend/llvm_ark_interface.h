@@ -89,6 +89,7 @@ public:
 
     const char *GetThreadRegister() const;
     const char *GetFramePointerRegister() const;
+    const char *GetInterpPcRegister() const;
 
     uintptr_t GetEntrypointsTablePointerTlsOffset() const;
     uintptr_t GetEntrypointOffset(EntrypointId id) const;

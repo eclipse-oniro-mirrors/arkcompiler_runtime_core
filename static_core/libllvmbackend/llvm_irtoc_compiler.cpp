@@ -163,6 +163,8 @@ std::string LLVMIrtocCompiler::GetNonFastPathFeatures() const
     std::string features;
     if (GetArch() == Arch::AARCH64) {
         features.append("+reserve-").append(arkInterface_.GetFramePointerRegister());
+        features.append(",");
+        features.append("+reserve-").append(arkInterface_.GetInterpPcRegister());
     }
     return features;
 }
