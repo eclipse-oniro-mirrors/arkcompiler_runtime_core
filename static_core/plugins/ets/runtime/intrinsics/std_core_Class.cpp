@@ -62,17 +62,29 @@ static void EnumerateBaseClassesReverseOrder(EtsClass *cls, const Callback &call
 
 EtsString *StdCoreClassGetNameInternal(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     return cls->GetName();
 }
 
 EtsRuntimeLinker *StdCoreClassGetLinkerInternal(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *ctx = cls->GetLoadContext();
     return ctx->IsBootContext() ? nullptr : EtsClassLinkerContext::FromCoreType(ctx)->GetRuntimeLinker();
 }
 
 EtsBoolean StdCoreClassIsNamespace(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return ToEtsBoolean(cls->IsModule());
 }
 
@@ -113,6 +125,10 @@ EtsString *StdCoreClassGetDescriptor(EtsClass *cls)
 
 ObjectHeader *StdCoreClassGetInterfaces(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *executionCtx = EtsExecutionContext::GetCurrent();
     const auto interfaces = cls->GetRuntimeClass()->GetInterfaces();
     auto *result = EtsObjectArray::Create(PlatformTypes(executionCtx)->coreClass, interfaces.size());
@@ -177,6 +193,10 @@ void EtsRuntimeLinkerInitializeContext(EtsRuntimeLinker *runtimeLinker)
 EtsClass *EtsBootRuntimeLinkerFindAndLoadClass(ObjectHeader *runtimeLinker, EtsString *clsName, EtsBoolean init)
 {
     auto *executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(clsName == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto runtimeName = clsName->GetMutf8();
 
     PandaString descriptor;
@@ -245,6 +265,10 @@ static ObjectHeader *CreateEtsReflectMethodArray(EtsExecutionContext *executionC
 
     for (size_t idx = 0; idx < methods.size(); ++idx) {
         auto *reflectMethod = EtsReflectMethod::CreateFromEtsMethod(executionCtx, methods[idx]);
+        if (UNLIKELY(reflectMethod == nullptr)) {
+            ASSERT(executionCtx->GetMT()->HasPendingException());
+            return nullptr;
+        }
         arrayH->Set(idx, reflectMethod->AsObject());
     }
 
@@ -253,6 +277,10 @@ static ObjectHeader *CreateEtsReflectMethodArray(EtsExecutionContext *executionC
 
 ObjectHeader *StdCoreClassGetInstanceMethodsInternal(EtsClass *cls, EtsBoolean publicOnly)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *executionCtx = EtsExecutionContext::GetCurrent();
     PandaVector<EtsMethod *> instanceMethods;
     for (auto iter = helpers::InstanceMethodsIterator(cls, FromEtsBoolean(publicOnly)); !iter.IsEmpty(); iter.Next()) {
@@ -339,6 +367,10 @@ static EtsMethod *GetInstanceMethodByParamClasses(EtsClass *cls, const char *nam
 EtsReflectMethod *StdCoreClassGetInstanceMethodInternal(EtsClass *cls, EtsString *name, ObjectHeader *signature,
                                                         EtsBoolean publicOnly)
 {
+    if (UNLIKELY(cls == nullptr) || UNLIKELY(name == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *executionCtx = EtsExecutionContext::GetCurrent();
     ASSERT(executionCtx != nullptr);
 
@@ -558,6 +590,10 @@ EtsBoolean StdCoreClassIsSubtypeOf(EtsClass *cls, EtsClass *other)
 
 EtsClass *StdCoreClassGetFixedArrayComponentType(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     if (!cls->IsArrayClass()) {
         return nullptr;
     }

@@ -249,14 +249,25 @@ static void WriteEscapedStringUtf16Chunk(T *dst, uint32_t *index, const uint16_t
 
 static EtsBoolean IsFieldHasAnnotation(EtsReflectField *reflectField, char const *annotClassDescriptor)
 {
+    if (UNLIKELY(reflectField == nullptr)) {
+        ThrowNullPointerException();
+        return ToEtsBoolean(false);
+    }
     EtsField *field = reflectField->GetEtsField();
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return ToEtsBoolean(false);
+    }
     bool result = false;
     auto *runtimeClass = field->GetDeclaringClass()->GetRuntimeClass();
-    const panda_file::File &pf = *runtimeClass->GetPandaFile();
-    panda_file::FieldDataAccessor fda(pf, field->GetRuntimeField()->GetFileId());
+    const panda_file::File *pf = runtimeClass->GetPandaFile();
+    if (pf == nullptr) {
+        return ToEtsBoolean(false);
+    }
+    panda_file::FieldDataAccessor fda(*pf, field->GetRuntimeField()->GetFileId());
     fda.EnumerateAnnotations([&pf, &result, &annotClassDescriptor](panda_file::File::EntityId annId) {
-        panda_file::AnnotationDataAccessor ada(pf, annId);
-        if (utf::IsEqual(utf::CStringAsMutf8(annotClassDescriptor), pf.GetStringData(ada.GetClassId()).data)) {
+        panda_file::AnnotationDataAccessor ada(*pf, annId);
+        if (utf::IsEqual(utf::CStringAsMutf8(annotClassDescriptor), pf->GetStringData(ada.GetClassId()).data)) {
             result = true;
         }
     });
@@ -278,18 +289,39 @@ EtsString *StdCoreJSONGetJSONRename(EtsReflectField *reflectField)
     auto *executionCtx = EtsExecutionContext::GetCurrent();
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
 
+    if (UNLIKELY(reflectField == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     EtsField *field = reflectField->GetEtsField();
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     EtsHandle<EtsString> retStrHandle;
     auto *runtimeClass = field->GetDeclaringClass()->GetRuntimeClass();
-    const panda_file::File &pf = *runtimeClass->GetPandaFile();
-    panda_file::FieldDataAccessor fda(pf, field->GetRuntimeField()->GetFileId());
+    const panda_file::File *pf = runtimeClass->GetPandaFile();
+    if (pf == nullptr) {
+        return retStrHandle.GetPtr();
+    }
+    panda_file::FieldDataAccessor fda(*pf, field->GetRuntimeField()->GetFileId());
     fda.EnumerateAnnotations([&pf, &retStrHandle, &executionCtx](panda_file::File::EntityId annId) {
-        panda_file::AnnotationDataAccessor ada(pf, annId);
+        panda_file::AnnotationDataAccessor ada(*pf, annId);
         if (utf::IsEqual(utf::CStringAsMutf8(EtsPlatformTypes::DESCRIPTOR_coreJSONRename),
-                         pf.GetStringData(ada.GetClassId()).data)) {
+                         pf->GetStringData(ada.GetClassId()).data)) {
+            // @JSONRename declares exactly one element (`newName: string`, json.ats:26-28), so a
+            // well-formed annotation has count==1. GetElement(0) only ASSERT(i < count_), which is
+            // compiled out in release; a malformed/tampered .abc with count==0 would read past the
+            // annotation's element span. Guard explicitly so a bad file surfaces an error instead of
+            // an out-of-bounds read.
+            if (ada.GetCount() == 0) {
+                ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreFormatError,
+                                  "coreJSONRename annotation has no elements");
+                return;
+            }
             const auto value = ada.GetElement(0).GetScalarValue();
             const auto id = value.Get<panda_file::File::EntityId>();
-            auto stringData = pf.GetStringData(id);
+            auto stringData = pf->GetStringData(id);
             retStrHandle = EtsHandle<EtsString>(
                 executionCtx, EtsString::CreateFromMUtf8(reinterpret_cast<const char *>(stringData.data)));
         }
@@ -299,7 +331,15 @@ EtsString *StdCoreJSONGetJSONRename(EtsReflectField *reflectField)
 
 EtsBoolean StdCoreJSONGetJSONStringifyGetter(EtsReflectMethod *reflectMethod)
 {
+    if (UNLIKELY(reflectMethod == nullptr)) {
+        ThrowNullPointerException();
+        return ToEtsBoolean(false);
+    }
     EtsMethod *method = reflectMethod->GetEtsMethod();
+    if (UNLIKELY(method == nullptr)) {
+        ThrowNullPointerException();
+        return ToEtsBoolean(false);
+    }
     bool result = false;
     const panda_file::File &pf = *method->GetPandaMethod()->GetPandaFile();
     panda_file::MethodDataAccessor mda(pf, method->GetPandaMethod()->GetFileId());
@@ -315,8 +355,15 @@ EtsBoolean StdCoreJSONGetJSONStringifyGetter(EtsReflectMethod *reflectMethod)
 
 EtsInt StdCoreJSONGetFieldDeclaredFastType(EtsReflectField *reflectField)
 {
+    if (UNLIKELY(reflectField == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     auto *field = reflectField->GetEtsField();
-    ASSERT(field != nullptr);
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     switch (field->GetEtsType()) {
         case EtsType::INT:
             return JSON_FVT_INT;
@@ -397,6 +444,10 @@ EtsDouble StdCoreJSONGetDoubleFieldFast(EtsReflectField *reflectField, EtsObject
 
 extern "C" EtsString *StdCoreJSONStringifyStringFast(EtsString *str)
 {
+    if (UNLIKELY(str == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *executionCtx = EtsExecutionContext::GetCurrent();
     ASSERT(executionCtx->GetMT()->HasPendingException() == false);
 

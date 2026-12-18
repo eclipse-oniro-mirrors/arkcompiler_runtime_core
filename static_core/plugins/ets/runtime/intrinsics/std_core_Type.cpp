@@ -33,6 +33,8 @@
 #include "plugins/ets/runtime/ets_panda_file_items.h"
 #include "plugins/ets/runtime/ets_vm.h"
 #include "plugins/ets/runtime/ets_execution_context.h"
+#include "plugins/ets/runtime/ets_exceptions.h"
+#include "plugins/ets/runtime/ets_platform_types.h"
 #include "plugins/ets/runtime/ets_utils.h"
 #include "plugins/ets/runtime/types/ets_object.h"
 #include "plugins/ets/runtime/types/ets_string.h"
@@ -135,6 +137,14 @@ static EtsByte GetValTypeKind(EtsValueTypeDesc td)
 
 EtsClass *TypeAPIGetClass(EtsString *td, EtsRuntimeLinker *contextLinker)
 {
+    if (UNLIKELY(td == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    if (UNLIKELY(contextLinker == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto typeDesc = td->GetMutf8();
     auto *klass = PandaEtsVM::GetCurrent()->GetClassLinker()->GetClass(typeDesc.c_str(), true,
                                                                        contextLinker->GetClassLinkerContext());
@@ -150,6 +160,10 @@ EtsClass *TypeAPIGetClass(EtsString *td, EtsRuntimeLinker *contextLinker)
 
 EtsByte TypeAPIGetTypeKind(EtsString *td, EtsRuntimeLinker *contextLinker)
 {
+    if (UNLIKELY(td == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     auto typeDesc = td->GetMutf8();
     if (typeDesc.empty()) {
         return static_cast<EtsByte>(EtsTypeAPIKind::NONE);
@@ -201,6 +215,10 @@ EtsString *TypeAPIGetUndefinedTypeDescriptor()
 
 EtsInt TypeAPIGetClassAttributes(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     uint32_t attrs = 0;
     attrs |= (cls->IsExtensible()) ? 0U : static_cast<uint32_t>(EtsTypeAPIAttributes::FINAL);
 
@@ -210,11 +228,19 @@ EtsInt TypeAPIGetClassAttributes(EtsClass *cls)
 // Features
 EtsLong TypeAPIGetFieldsNum(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return cls->GetFieldsNumber();
 }
 
 EtsLong TypeAPIGetOwnFieldsNum(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return cls->GetOwnFieldsNumber();
 }
 
@@ -232,7 +258,10 @@ static EtsTypeAPIField *CreateField(EtsField *field, EtsTypeAPIType *fieldType, 
 
     // Make the instance of Type API Field
     auto *apiField = EtsTypeAPIField::Create(executionCtx);
-    ASSERT(apiField != nullptr);
+    if (UNLIKELY(apiField == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError, "field allocation failed");
+        return nullptr;
+    }
     EtsHandle<EtsTypeAPIField> typeapiField(executionCtx, apiField);
     ASSERT(typeapiField.GetPtr() != nullptr);
 
@@ -265,20 +294,38 @@ static EtsTypeAPIField *CreateField(EtsField *field, EtsTypeAPIType *fieldType, 
 
 static ObjectHeader *GetFieldPtr(EtsField *field)
 {
-    return (field != nullptr)
-               ? EtsBoxPrimitive<EtsLong>::Create(EtsExecutionContext::GetCurrent(), reinterpret_cast<EtsLong>(field))
-                     ->GetCoreType()
-               : nullptr;
+    if (field == nullptr) {
+        return nullptr;
+    }
+    auto *executionCtx = EtsExecutionContext::GetCurrent();
+    auto *box = EtsBoxPrimitive<EtsLong>::Create(executionCtx, reinterpret_cast<EtsLong>(field));
+    if (UNLIKELY(box == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                          "field pointer boxing failed");
+        return nullptr;
+    }
+    return box->GetCoreType();
 }
 
 ObjectHeader *TypeAPIGetFieldPtr(EtsClass *cls, EtsLong idx)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    if (idx < 0 || idx >= cls->GetFieldsNumber()) {
+        return nullptr;
+    }
     EtsField *field = cls->GetFieldByIndex(idx);
     return GetFieldPtr(field);
 }
 
 ObjectHeader *TypeAPIGetOwnFieldPtr(EtsClass *cls, EtsLong idx)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     if (idx < 0 || idx >= cls->GetOwnFieldsNumber()) {
         return nullptr;
     }
@@ -319,6 +366,10 @@ static EtsField *GetField(EtsClass *cls, EtsString *name)
 
 ObjectHeader *TypeAPIGetFieldPtrByName(EtsClass *cls, EtsString *name)
 {
+    if (UNLIKELY(cls == nullptr) || UNLIKELY(name == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *field = GetField(cls, name);
     return GetFieldPtr(field);
 }
@@ -326,31 +377,51 @@ ObjectHeader *TypeAPIGetFieldPtrByName(EtsClass *cls, EtsString *name)
 EtsString *TypeAPIGetFieldDescriptor(EtsLong fieldPtr)
 {
     auto *field = reinterpret_cast<EtsField *>(fieldPtr);
-    ASSERT(field != nullptr);
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     return EtsString::CreateFromMUtf8(field->GetTypeDescriptor());
 }
 
 EtsClass *TypeAPIGetFieldOwner(EtsLong fieldPtr)
 {
     auto *field = reinterpret_cast<EtsField *>(fieldPtr);
-    ASSERT(field != nullptr);
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     return field->GetDeclaringClass();
 }
 
 EtsTypeAPIField *TypeAPIGetField(EtsLong fieldPtr, EtsTypeAPIType *fieldType, EtsTypeAPIType *ownerType)
 {
     auto *field = reinterpret_cast<EtsField *>(fieldPtr);
-    ASSERT(field != nullptr);
+    if (UNLIKELY(field == nullptr) || UNLIKELY(fieldType == nullptr) || UNLIKELY(ownerType == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     return CreateField(field, fieldType, ownerType);
 }
 
 EtsObject *TypeAPIGetStaticFieldValue(EtsTypeAPIType *ownerType, EtsString *name)
 {
+    auto *executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(ownerType == nullptr) || UNLIKELY(name == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto fieldName = name->GetMutf8();
     auto *ownerCls = TypeAPIGetClass(ownerType->GetRuntimeTypeDescriptor(), ownerType->GetContextLinker());
-    ASSERT(ownerCls != nullptr);
+    if (UNLIKELY(ownerCls == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "owner class is not found");
+        return nullptr;
+    }
     auto *field = ownerCls->GetStaticFieldIDByName(fieldName.c_str());
-    ASSERT(field != nullptr && field->IsStatic());
+    if (UNLIKELY(field == nullptr || !field->IsStatic())) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "static field is not found");
+        return nullptr;
+    }
 
     if (field->GetType()->IsPrimitive()) {
         return EtsPrimitiveTypeEnumToComptimeConstant(
@@ -369,14 +440,24 @@ EtsObject *TypeAPIGetStaticFieldValue(EtsTypeAPIType *ownerType, EtsString *name
 void TypeAPISetStaticFieldValue(EtsTypeAPIType *ownerType, EtsString *name, EtsObject *v)
 {
     auto executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(ownerType == nullptr) || UNLIKELY(name == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle valuePtr(executionCtx, v);
     auto fieldName = name->GetMutf8();
 
     auto *ownerCls = TypeAPIGetClass(ownerType->GetRuntimeTypeDescriptor(), ownerType->GetContextLinker());
-    ASSERT(ownerCls != nullptr);
+    if (UNLIKELY(ownerCls == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "owner class is not found");
+        return;
+    }
     auto *field = ownerCls->GetStaticFieldIDByName(fieldName.c_str());
-    ASSERT(field != nullptr && field->IsStatic());
+    if (UNLIKELY(field == nullptr || !field->IsStatic())) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "static field is not found");
+        return;
+    }
 
     if (field->GetType()->IsPrimitive()) {
         EtsPrimitiveTypeEnumToComptimeConstant(
@@ -393,17 +474,29 @@ void TypeAPISetStaticFieldValue(EtsTypeAPIType *ownerType, EtsString *name, EtsO
 
 EtsLong TypeAPIGetMethodsNum(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return cls->GetMethodsNum();
 }
 
 EtsLong TypeAPIGetConstructorsNum(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     auto methods = cls->GetConstructors();
     return methods.size();
 }
 
 EtsString *TypeAPIGetMethodDescriptor(EtsClass *cls, EtsLong i)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     if (0 <= i && i < static_cast<EtsLong>(cls->GetMethodsNum())) {
         auto desc = cls->GetMethodByIndex(i)->GetDescriptor();
         return EtsString::CreateFromMUtf8(desc.c_str());
@@ -413,6 +506,10 @@ EtsString *TypeAPIGetMethodDescriptor(EtsClass *cls, EtsLong i)
 
 EtsString *TypeAPIGetConstructorDescriptor(EtsClass *cls, EtsLong i)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto constructors = cls->GetConstructors();
     if (0 <= i && i < static_cast<EtsLong>(constructors.size())) {
         auto desc = constructors[i]->GetDescriptor();
@@ -421,28 +518,74 @@ EtsString *TypeAPIGetConstructorDescriptor(EtsClass *cls, EtsLong i)
     return nullptr;
 }
 
+/**
+ * @brief Compute the EtsTypeAPIAttributes bitmask for a method from its reflection flags.
+ *
+ * Encodes STATIC/CONSTRUCTOR/ABSTRACT/GETTER/SETTER/FINAL, plus NATIVE/ASYNC (async annotation
+ * wins over native, mirroring the original inline logic).
+ */
+static uint32_t ComputeMethodAttributes(EtsMethod *method)
+{
+    uint32_t attr = 0;
+    attr |= (method->IsStatic()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::STATIC) : 0U;
+    attr |= (method->IsConstructor()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::CONSTRUCTOR) : 0U;
+    attr |= (method->IsAbstract()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::ABSTRACT) : 0U;
+    attr |= (method->IsGetter()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::GETTER) : 0U;
+    attr |= (method->IsSetter()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::SETTER) : 0U;
+    attr |= (method->IsFinal()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::FINAL) : 0U;
+    panda_file::File::EntityId asyncAnnId = EtsAnnotation::FindAsyncAnnotation(method->GetPandaMethod());
+    attr |= (method->IsNative() && !asyncAnnId.IsValid()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::NATIVE) : 0U;
+    attr |= (asyncAnnId.IsValid()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::ASYNC) : 0U;
+    return attr;
+}
+
+/**
+ * @brief Resolve a method's display name for TypeAPI ("constructor" for instance constructors, else the
+ *        method name). Returns nullptr on OOM (pending exception already set).
+ */
+static EtsString *ResolveMethodName(EtsMethod *method)
+{
+    EtsString *name;
+    if (method->IsInstanceConstructor()) {
+        name = EtsString::CreateFromMUtf8(CONSTRUCTOR_NAME);
+    } else {
+        name = method->GetNameString();
+    }
+    if (UNLIKELY(name == nullptr)) {
+        auto *executionCtx = EtsExecutionContext::GetCurrent();
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                          "method name allocation failed");
+        return nullptr;
+    }
+    return name;
+}
+
 static EtsTypeAPIMethod *CreateMethodUnderHandleScope(EtsHandle<EtsTypeAPIType> &methodTypeHandle, EtsMethod *method,
                                                       EtsHandle<EtsTypeAPIType> &ownerTypeHandle)
 {
     ASSERT(methodTypeHandle.GetPtr() != nullptr);
     ASSERT(ownerTypeHandle.GetPtr() != nullptr);
-    ASSERT(method != nullptr);
+    if (UNLIKELY(method == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
 
     auto *executionCtx = EtsExecutionContext::GetCurrent();
     ASSERT(executionCtx != nullptr);
     auto *apiMethod = EtsTypeAPIMethod::Create(executionCtx);
-    ASSERT(apiMethod != nullptr);
+    if (UNLIKELY(apiMethod == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError, "method allocation failed");
+        return nullptr;
+    }
     EtsHandle<EtsTypeAPIMethod> typeapiMethod(executionCtx, apiMethod);
     ASSERT(typeapiMethod.GetPtr() != nullptr);
 
     // Set Type
     typeapiMethod->SetMethodType(methodTypeHandle.GetPtr());
     typeapiMethod->SetOwnerType(ownerTypeHandle.GetPtr());
-    EtsString *name;
-    if (method->IsInstanceConstructor()) {
-        name = EtsString::CreateFromMUtf8(CONSTRUCTOR_NAME);
-    } else {
-        name = method->GetNameString();
+    EtsString *name = ResolveMethodName(method);
+    if (UNLIKELY(name == nullptr)) {
+        return nullptr;
     }
     typeapiMethod.GetPtr()->SetName(name);
 
@@ -458,24 +601,16 @@ static EtsTypeAPIMethod *CreateMethodUnderHandleScope(EtsHandle<EtsTypeAPIType> 
     typeapiMethod.GetPtr()->SetAccessMod(accessMod);
 
     // Set specific attributes
-    uint32_t attr = 0;
-    attr |= (method->IsStatic()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::STATIC) : 0U;
-    attr |= (method->IsConstructor()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::CONSTRUCTOR) : 0U;
-    attr |= (method->IsAbstract()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::ABSTRACT) : 0U;
-    attr |= (method->IsGetter()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::GETTER) : 0U;
-    attr |= (method->IsSetter()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::SETTER) : 0U;
-    attr |= (method->IsFinal()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::FINAL) : 0U;
-    panda_file::File::EntityId asyncAnnId = EtsAnnotation::FindAsyncAnnotation(method->GetPandaMethod());
-    attr |= (method->IsNative() && !asyncAnnId.IsValid()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::NATIVE) : 0U;
-    attr |= (asyncAnnId.IsValid()) ? static_cast<uint32_t>(EtsTypeAPIAttributes::ASYNC) : 0U;
-
-    typeapiMethod.GetPtr()->SetAttributes(attr);
+    typeapiMethod.GetPtr()->SetAttributes(ComputeMethodAttributes(method));
     return typeapiMethod.GetPtr();
 }
 
 static EtsMethod *GetEtsMethod(EtsTypeAPIType *methodType)
 {
-    ASSERT(methodType != nullptr);
+    if (UNLIKELY(methodType == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto desc = methodType->GetRuntimeTypeDescriptor()->GetMutf8();
     return EtsMethod::FromTypeDescriptor(desc, methodType->GetContextLinker());
 }
@@ -483,12 +618,18 @@ static EtsMethod *GetEtsMethod(EtsTypeAPIType *methodType)
 EtsTypeAPIMethod *TypeAPIGetMethod(ObjectHeader *methodTypeObj, EtsTypeAPIType *ownerType)
 {
     auto *executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(methodTypeObj == nullptr) || UNLIKELY(ownerType == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsTypeAPIType> methodTypeHandle(executionCtx, EtsTypeAPIType::FromCoreType(methodTypeObj));
     EtsHandle ownerTypeHandle(executionCtx, ownerType);
 
     auto *method = GetEtsMethod(methodTypeHandle.GetPtr());
-    ASSERT(method != nullptr);
+    if (UNLIKELY(method == nullptr)) {
+        return nullptr;
+    }
     ASSERT(method->GetClass() != nullptr);
     ASSERT(ownerTypeHandle.GetPtr() != nullptr);
     ASSERT(ownerTypeHandle.GetPtr()->GetRuntimeTypeDescriptor() != nullptr);
@@ -498,11 +639,19 @@ EtsTypeAPIMethod *TypeAPIGetMethod(ObjectHeader *methodTypeObj, EtsTypeAPIType *
 
 EtsLong TypeAPIGetInterfacesNum(EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return cls->GetRuntimeClass()->GetInterfaces().size();
 }
 
 EtsClass *TypeAPIGetInterface(EtsClass *cls, EtsLong i)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto interfaces = cls->GetRuntimeClass()->GetInterfaces();
     if (0 <= i && i < static_cast<EtsLong>(interfaces.size())) {
         return EtsClass::FromRuntimeClass(interfaces[i]);
@@ -518,56 +667,103 @@ EtsInt TypeAPIGetFunctionAttributes([[maybe_unused]] EtsString *td)
 
 EtsString *TypeAPIGetArrayElementType(EtsClass *cls)
 {
-    // These checks must be done before intrinsic is called
-    ASSERT(cls->IsArrayClass());
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    auto *executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(!cls->IsArrayClass())) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "class is not an array class");
+        return nullptr;
+    }
     auto *componentClass = cls->GetComponentType();
-    ASSERT(componentClass != nullptr);
+    if (UNLIKELY(componentClass == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError,
+                          "array component type is not found");
+        return nullptr;
+    }
     return EtsString::CreateFromMUtf8(componentClass->GetDescriptor());
 }
 
 static EtsObject *MakeObjectsArray(EtsString *elemTd, EtsRuntimeLinker *contextLinker, EtsLong len)
 {
+    if (UNLIKELY(elemTd == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(len < 0 || len > static_cast<EtsLong>(UINT32_MAX))) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreRangeError, "array length is out of bounds");
+        return nullptr;
+    }
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
 
     auto *elementClass = TypeAPIGetClass(elemTd, contextLinker);
-    ASSERT(elementClass != nullptr);
-    EtsHandle arrayHandle(executionCtx, EtsObjectArray::Create(elementClass, len));
-    ASSERT(arrayHandle.GetPtr() != nullptr);
+    if (UNLIKELY(elementClass == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "element class is not found");
+        return nullptr;
+    }
+    auto *array = EtsObjectArray::Create(elementClass, static_cast<uint32_t>(len));
+    if (UNLIKELY(array == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError, "array allocation failed");
+        return nullptr;
+    }
+    EtsHandle arrayHandle(executionCtx, array);
     for (EtsLong i = 0; i < len; ++i) {
         auto *element = elementClass->CreateInstance();
         if (element == nullptr) {
             ASSERT(executionCtx->GetMT()->HasPendingException());
             return nullptr;
         }
-        arrayHandle->Set(i, element);
+        arrayHandle->Set(static_cast<uint32_t>(i), element);
     }
     return arrayHandle->AsObject();
 }
 
 EtsObject *TypeAPIMakeArrayInstance(EtsString *td, EtsRuntimeLinker *contextLinker, EtsLong len)
 {
+    if (UNLIKELY(td == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    auto *executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(len < 0 || len > static_cast<EtsLong>(UINT32_MAX))) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreRangeError, "array length is out of bounds");
+        return nullptr;
+    }
+    // G.FMT.14-CPP requires the `*` attached to the type; clang-format would force a floating `*`
+    // in this trailing-return-type position, so suppress formatting for this lambda.
+    // clang-format off
+    auto alloc = [executionCtx](auto *arr) -> EtsObject* {
+        if (UNLIKELY(arr == nullptr)) {
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                              "array allocation failed");
+            return nullptr;
+        }
+        return arr->AsObject();
+    };
+    // clang-format on
     auto typeDesc = td->GetMutf8();
     // This check is always done before intrinsic is called
     ASSERT(!typeDesc.empty());
     auto valType = ark::panda_file::Type::GetTypeIdBySignature(typeDesc[0]);
     switch (valType.GetId()) {
         case panda_file::Type::TypeId::U1:
-            return EtsBooleanArray::Create(len)->AsObject();
+            return alloc(EtsBooleanArray::Create(static_cast<uint32_t>(len)));
         case panda_file::Type::TypeId::I8:
-            return EtsByteArray::Create(len)->AsObject();
+            return alloc(EtsByteArray::Create(static_cast<uint32_t>(len)));
         case panda_file::Type::TypeId::U16:
-            return EtsCharArray::Create(len)->AsObject();
+            return alloc(EtsCharArray::Create(static_cast<uint32_t>(len)));
         case panda_file::Type::TypeId::I16:
-            return EtsShortArray::Create(len)->AsObject();
+            return alloc(EtsShortArray::Create(static_cast<uint32_t>(len)));
         case panda_file::Type::TypeId::I32:
-            return EtsIntArray::Create(len)->AsObject();
+            return alloc(EtsIntArray::Create(static_cast<uint32_t>(len)));
         case panda_file::Type::TypeId::I64:
-            return EtsLongArray::Create(len)->AsObject();
+            return alloc(EtsLongArray::Create(static_cast<uint32_t>(len)));
         case panda_file::Type::TypeId::F32:
-            return EtsFloatArray::Create(len)->AsObject();
+            return alloc(EtsFloatArray::Create(static_cast<uint32_t>(len)));
         case panda_file::Type::TypeId::F64:
-            return EtsDoubleArray::Create(len)->AsObject();
+            return alloc(EtsDoubleArray::Create(static_cast<uint32_t>(len)));
         case panda_file::Type::TypeId::REFERENCE:
             return MakeObjectsArray(td, contextLinker, len);
         default:
@@ -577,20 +773,36 @@ EtsObject *TypeAPIMakeArrayInstance(EtsString *td, EtsRuntimeLinker *contextLink
 
 EtsBoolean TypeAPIIsInheritedFrom(EtsClass *lhs, EtsClass *rhs)
 {
+    if (UNLIKELY(lhs == nullptr) || UNLIKELY(rhs == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return static_cast<EtsBoolean>(lhs->GetRuntimeClass()->Implements(rhs->GetRuntimeClass()));
 }
 
 EtsLong TypeAPIGetParametersNum(ObjectHeader *functionType)
 {
+    if (UNLIKELY(functionType == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     auto *function = GetEtsMethod(EtsTypeAPIType::FromCoreType(functionType));
-    ASSERT(function != nullptr);
+    if (UNLIKELY(function == nullptr)) {
+        return 0;
+    }
     return function->GetParametersNum();
 }
 
 EtsString *TypeAPIGetParameterDescriptor(ObjectHeader *functionType, EtsLong i)
 {
+    if (UNLIKELY(functionType == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *function = GetEtsMethod(EtsTypeAPIType::FromCoreType(functionType));
-    ASSERT(function != nullptr);
+    if (UNLIKELY(function == nullptr)) {
+        return nullptr;
+    }
 
     if (i < 0 || i >= function->GetParametersNum()) {
         return nullptr;
@@ -598,7 +810,11 @@ EtsString *TypeAPIGetParameterDescriptor(ObjectHeader *functionType, EtsLong i)
     // 0 is recevier type
     i = function->IsStatic() ? i : i + 1;
     const auto *argType = function->ResolveArgType(i);
-    ASSERT(argType != nullptr);
+    if (UNLIKELY(argType == nullptr)) {
+        auto *executionCtx = EtsExecutionContext::GetCurrent();
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "parameter type is not resolved");
+        return nullptr;
+    }
     const auto *desc = argType->GetDescriptor();
     return EtsString::CreateFromMUtf8(desc);
 }
@@ -609,15 +825,26 @@ static EtsTypeAPIParameter *CreateParameterUnderHandleScope(EtsHandle<EtsTypeAPI
     ASSERT(paramTypeHandle.GetPtr() != nullptr);
 
     auto *executionCtx = EtsExecutionContext::GetCurrent();
-    EtsHandle<EtsTypeAPIParameter> typeapiParameter(executionCtx, EtsTypeAPIParameter::Create(executionCtx));
-    ASSERT(typeapiParameter.GetPtr() != nullptr);
+    auto *param = EtsTypeAPIParameter::Create(executionCtx);
+    if (UNLIKELY(param == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                          "parameter allocation failed");
+        return nullptr;
+    }
+    EtsHandle<EtsTypeAPIParameter> typeapiParameter(executionCtx, param);
 
     // Set parameter's Type
     typeapiParameter->SetParameterType(paramTypeHandle.GetPtr());
 
     // NOTE(shumilov-petr): It's a temporary solution, extra type info dumping required
     auto name = std::to_string(i);
-    EtsHandle<EtsString> pnameHandle(executionCtx, EtsString::CreateFromUtf8(name.data(), name.size()));
+    auto *pname = EtsString::CreateFromUtf8(name.data(), name.size());
+    if (UNLIKELY(pname == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                          "parameter name allocation failed");
+        return nullptr;
+    }
+    EtsHandle<EtsString> pnameHandle(executionCtx, pname);
     typeapiParameter.GetPtr()->SetName(pnameHandle.GetPtr());
 
     // Set specific attributes
@@ -640,13 +867,23 @@ static EtsTypeAPIParameter *CreateParameterUnderHandleScope(EtsHandle<EtsTypeAPI
 EtsTypeAPIParameter *TypeAPIGetParameter(ObjectHeader *functionType, EtsLong i, EtsTypeAPIType *paramType)
 {
     auto *executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(functionType == nullptr) || UNLIKELY(paramType == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsTypeAPIType> paramTypeHandle(executionCtx, paramType);
 
     // The resolved `function` might be used for attributes resolution in future implementation
     auto *function = GetEtsMethod(EtsTypeAPIType::FromCoreType(functionType));
-    ASSERT(function != nullptr);
-    ASSERT(i >= 0 && i < function->GetNumArgs());
+    if (UNLIKELY(function == nullptr)) {
+        return nullptr;
+    }
+    if (UNLIKELY(i < 0 || i >= function->GetNumArgs())) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreRangeError,
+                          "parameter index is out of bounds");
+        return nullptr;
+    }
     // 0 is recevier type
     i = function->IsStatic() ? i : i + 1;
     return CreateParameterUnderHandleScope(paramTypeHandle, function, i);
@@ -654,21 +891,37 @@ EtsTypeAPIParameter *TypeAPIGetParameter(ObjectHeader *functionType, EtsLong i, 
 
 EtsString *TypeAPIGetResultTypeDescriptor(ObjectHeader *functionType)
 {
+    if (UNLIKELY(functionType == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *function = GetEtsMethod(EtsTypeAPIType::FromCoreType(functionType));
-    ASSERT(function != nullptr);
+    if (UNLIKELY(function == nullptr)) {
+        return nullptr;
+    }
     const auto *type = function->GetReturnTypeDescriptor().data();
     return EtsString::CreateFromMUtf8(type);
 }
 
 EtsString *TypeAPIGetReceiverTypeDescriptor(ObjectHeader *functionType)
 {
+    if (UNLIKELY(functionType == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *function = GetEtsMethod(EtsTypeAPIType::FromCoreType(functionType));
-    ASSERT(function != nullptr);
+    if (UNLIKELY(function == nullptr)) {
+        return nullptr;
+    }
     if (function->IsStatic()) {
         return nullptr;
     }
     auto type = function->ResolveArgType(0);
-    ASSERT(type != nullptr);
+    if (UNLIKELY(type == nullptr)) {
+        auto *executionCtx = EtsExecutionContext::GetCurrent();
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "receiver type is not resolved");
+        return nullptr;
+    }
     return EtsString::CreateFromMUtf8(type->GetDescriptor());
 }
 
@@ -680,6 +933,10 @@ EtsClass *TypeAPIGetDeclaringClassImpl(EtsTypeAPIType *type)
 
 EtsString *TypeAPIGetFunctionObjectNameFromAnnotation(EtsObject *functionObj)
 {
+    if (UNLIKELY(functionObj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     static constexpr std::string_view ANNO_NAME = "Lstd/core/NamedFunctionObject;";
 
     auto *executionCtx = EtsExecutionContext::GetCurrent();
@@ -704,7 +961,11 @@ EtsString *TypeAPIGetFunctionObjectNameFromAnnotation(EtsObject *functionObj)
 
     if (retStrHandle.GetPtr() == nullptr) {
         auto *emptyString = EtsString::CreateNewEmptyString();
-        ASSERT(emptyString != nullptr);
+        if (UNLIKELY(emptyString == nullptr)) {
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                              "empty string allocation failed");
+            return nullptr;
+        }
         retStrHandle = EtsHandle<EtsString>(executionCtx, emptyString);
     }
 

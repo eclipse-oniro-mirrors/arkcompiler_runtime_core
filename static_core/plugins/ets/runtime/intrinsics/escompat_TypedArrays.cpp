@@ -122,6 +122,10 @@ static bool GetTypedArrayByteRange(T *array, size_t elementOffset, size_t elemen
 template <typename T>
 static void *GetNativeData(T *array)
 {
+    if (UNLIKELY(array == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *arrayBuffer = static_cast<EtsStdCoreArrayBuffer *>(&*array->GetBuffer());
     if (UNLIKELY(arrayBuffer->WasDetached())) {
         EtsExecutionContext *executionCtx = EtsExecutionContext::GetCurrent();
@@ -311,8 +315,15 @@ constexpr uint64_t LONG_MASK = (uint64_t {1} << LONG_SHIFT) - uint64_t {1U};
 
 [[nodiscard]] EtsLong GetLong(const EtsBigInt *bigint)
 {
+    if (UNLIKELY(bigint == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     const auto *bytes = bigint->GetBytes();
-    ASSERT(bytes != nullptr);
+    if (UNLIKELY(bytes == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     auto buff = EtsLong {0};
     const auto len = std::min(uint32_t {2U}, static_cast<uint32_t>(bytes->GetLength()));
     for (uint32_t i = 0; i < len; ++i) {
@@ -484,7 +495,10 @@ static void EtsEscompatTypedArraySetValuesFromFixedArray(T *thisArray, void *dst
 
     ASSERT(thisArray != nullptr);
     ASSERT(dstData != nullptr);
-    ASSERT(srcData != nullptr);
+    if (UNLIKELY(srcData == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
 
     // SUPPRESS_CSA_NEXTLINE(alpha.core.WasteObjHeader)
     size_t offset = 0;
@@ -496,9 +510,20 @@ static void EtsEscompatTypedArraySetValuesFromFixedArray(T *thisArray, void *dst
     const auto arrayElement = unbox::ArrayElement<T>();
     // SUPPRESS_CSA_NEXTLINE(alpha.core.WasteObjHeader)
     for (size_t i = 0; i < actualLength; ++i) {
-        const auto val = arrayElement.GetTyped(srcData->Get(i));
+        // srcData->Get(i) may return nullptr when a source slot is undefined/null. The previous code
+        // forwarded that nullptr straight to GetTyped, whose Unbox dereferences `object->GetClass()`
+        // (NPD). Match SetValueFromArrayAt (the sibling slow path): treat a null source element as a
+        // hard error and stop copying instead of crashing or leaving a partially-filled typed array.
+        auto *srcElement = srcData->Get(i);
+        if (UNLIKELY(srcElement == nullptr)) {
+            auto *executionCtx = EtsExecutionContext::GetCurrent();
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreNullPointerError,
+                              "source array element is undefined");
+            return;
+        }
+        const auto val = arrayElement.GetTyped(srcElement);
         if (!val.has_value()) {
-            break;
+            return;  // ClassCastException already thrown by Unbox; stop copying.
         }
         ObjectAccessor::SetPrimitive(dstData, offset, *val);
         offset += sizeof(ElementType);
@@ -593,7 +618,10 @@ template <typename T>
 static void EtsEscompatTypedArraySetValuesFromArrayImpl(T *thisArray, EtsStdCoreArray *srcArray)
 {
     ASSERT(thisArray != nullptr);
-    ASSERT(srcArray != nullptr);
+    if (UNLIKELY(srcArray == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
 
     auto *dstData = GetNativeData(thisArray);
     if (UNLIKELY(dstData == nullptr)) {
@@ -1135,8 +1163,24 @@ extern "C" void EtsEscompatBigUInt64ArrayFillInternal(ark::ets::EtsEscompatBigUI
  * Typed Arrays: Reverse Implementation
  */
 template <typename T>
-static inline T *EtsEscompatTypedArrayReverseImpl(T *thisArray)
+static T *EtsEscompatTypedArrayReverseImpl(T *thisArray)
 {
+    if (UNLIKELY(thisArray == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    // Validate the whole typed-array range (byte offset + length*elementSize against the backing
+    // ArrayBuffer) via the bounds-checked helper used by every sibling intrinsic. The previous raw
+    // pointer arithmetic (`arrData + GetByteOffset()` then `+ GetLengthInt()`) did not guard against a
+    // negative byte offset / length (wild pointer via uintptr_t+negative, or std::reverse with
+    // last<first UB) nor against a range exceeding the backing buffer (out-of-bounds read/write).
+    const EtsInt length = thisArray->GetLengthInt();
+    size_t byteOffset = 0;
+    size_t byteCount = 0;
+    if (!GetTypedArrayByteRange(thisArray, 0, static_cast<size_t>(length), &byteOffset, &byteCount)) {
+        return nullptr;  // RangeError already thrown (negative offset/length or out-of-buffer)
+    }
+    // SUPPRESS_CSA_NEXTLINE(alpha.core.WasteObjHeader)
     auto *arrData = GetNativeData(thisArray);
     if (UNLIKELY(arrData == nullptr)) {
         return nullptr;
@@ -1149,11 +1193,10 @@ static inline T *EtsEscompatTypedArrayReverseImpl(T *thisArray)
      * us from proceeding
      */
     // SUPPRESS_CSA_NEXTLINE(alpha.core.WasteObjHeader)
-    auto *ptrFirst = reinterpret_cast<ElementType *>(ToVoidPtr(ToUintPtr(arrData) + thisArray->GetByteOffset()));
+    auto *ptrFirst = reinterpret_cast<ElementType *>(ToVoidPtr(ToUintPtr(arrData) + byteOffset));
+    auto elementCount = byteCount / sizeof(ElementType);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    auto *ptrLast = ptrFirst +
-                    // SUPPRESS_CSA_NEXTLINE(alpha.core.WasteObjHeader)
-                    thisArray->GetLengthInt();
+    auto *ptrLast = ptrFirst + elementCount;
     std::reverse(ptrFirst, ptrLast);
     // SUPPRESS_CSA_NEXTLINE(alpha.core.WasteObjHeader)
     return thisArray;
@@ -1192,8 +1235,10 @@ static ALWAYS_INLINE inline void TypedArrayReverseCopyBuffer(EtsStdCoreArrayBuff
                                                              EtsStdCoreArrayBuffer *srcBuf, EtsInt byteOffset,
                                                              EtsInt srcLength)
 {
-    ASSERT(srcBuf != nullptr);
-    ASSERT(dstBuf != nullptr);
+    if (UNLIKELY(srcBuf == nullptr || dstBuf == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     ASSERT(!srcBuf->WasDetached());
     ASSERT(!dstBuf->WasDetached());
     ASSERT(byteOffset >= 0);
@@ -1333,6 +1378,10 @@ bool Cmp(const typename T::ElementType &left, const typename T::ElementType &rig
 template <typename T>
 T *EtsEscompatTypedArraySortWrapper(T *thisArray, bool withNaN = false)
 {
+    if (UNLIKELY(thisArray == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     using ElementType = typename T::ElementType;
 
     auto nBytes = static_cast<size_t>(thisArray->GetByteLength());
@@ -1410,16 +1459,31 @@ template <typename Array, typename = std::enable_if_t<std::is_floating_point_v<t
 static bool EtsEscompatTypedArrayContainsNaN(Array *array, EtsInt pos)
 {
     using ElementType = typename Array::ElementType;
+    if (UNLIKELY(array == nullptr)) {
+        ThrowNullPointerException();
+        return false;
+    }
     auto length = array->GetLengthInt();
-    auto byteOffset = static_cast<size_t>(array->GetByteOffset());
     uint32_t normalIndex = NormalizeIndex(pos, length);
+    // Use GetTypedArrayByteRange (the bounds-checked helper used by every sibling function) instead of
+    // computing `data + byteOffset + normalIndex * sizeof(ElementType)` by hand: the unchecked path could
+    // produce a Span whose start or end lies outside the underlying ArrayBuffer (out-of-bounds read).
+    size_t byteOffset = 0;
+    size_t byteCount = 0;
+    if (!GetTypedArrayByteRange(array, static_cast<size_t>(normalIndex),
+                                static_cast<size_t>(length) - static_cast<size_t>(normalIndex), &byteOffset,
+                                &byteCount)) {
+        return false;
+    }
+    // SUPPRESS_CSA_NEXTLINE(alpha.core.WasteObjHeader)
     auto *data = GetNativeData(array);
     if (UNLIKELY(data == nullptr)) {
         return false;
     }
     auto *begin = ToVoidPtr(ToUintPtr(data) + byteOffset);
+    auto elementCount = byteCount / sizeof(ElementType);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    Span<ElementType> span(static_cast<ElementType *>(begin) + normalIndex, length - normalIndex);
+    Span<ElementType> span(static_cast<ElementType *>(begin), elementCount);
     return std::any_of(span.begin(), span.end(), [](ElementType elem) { return elem != elem; });
 }
 

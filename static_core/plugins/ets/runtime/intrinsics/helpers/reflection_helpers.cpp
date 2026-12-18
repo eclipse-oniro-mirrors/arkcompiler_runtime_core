@@ -23,6 +23,10 @@ namespace ark::ets::intrinsics::helpers {
 
 static void ThrowEtsInvalidType(EtsExecutionContext *executionCtx, EtsClass *cls)
 {
+    if (UNLIKELY(cls == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     auto message = "Invalid operand type: " + cls->GetRuntimeClass()->GetName();
     ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, message);
 }
@@ -105,6 +109,10 @@ bool CheckReceiverType(EtsExecutionContext *executionCtx, EtsObject *arg, EtsCla
 
 EtsObject *InvokeAndResolveReturnValue(EtsMethod *method, EtsExecutionContext *executionCtx, Value *args)
 {
+    if (UNLIKELY(method == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     Value result = method->GetPandaMethod()->Invoke(executionCtx->GetMT(), args);
 
     if (executionCtx->GetMT()->HasPendingException()) {
@@ -117,6 +125,10 @@ EtsObject *InvokeAndResolveReturnValue(EtsMethod *method, EtsExecutionContext *e
     }
 
     EtsClass *resolvedType = method->ResolveReturnType();
+    if (UNLIKELY(resolvedType == nullptr)) {
+        ASSERT(executionCtx->GetMT()->HasPendingException());
+        return nullptr;
+    }
     if (resolvedType->IsPrimitive() && !resolvedType->IsVoid()) {
         return GetBoxedValue(executionCtx, result, method->GetReturnValueType());
     }
@@ -264,7 +276,10 @@ Value GetPrimitiveValue(EtsExecutionContext *executionCtx, EtsObject *thisObj, E
 
 EtsBoolean IsLiteralInitializedInterface(EtsObject *target)
 {
-    ASSERT(target != nullptr);
+    if (UNLIKELY(target == nullptr)) {
+        ThrowNullPointerException();
+        return ToEtsBoolean(false);
+    }
     auto *etsClass = target->GetClass();
     auto *runtimeClass = etsClass->GetRuntimeClass();
     if (runtimeClass->GetPandaFile() == nullptr) {

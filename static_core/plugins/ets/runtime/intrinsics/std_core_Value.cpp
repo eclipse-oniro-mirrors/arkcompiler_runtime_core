@@ -16,6 +16,8 @@
 #include "ets_vm.h"
 #include "intrinsics.h"
 #include "mem/vm_handle.h"
+#include "plugins/ets/runtime/ets_exceptions.h"
+#include "plugins/ets/runtime/ets_platform_types.h"
 #include "plugins/ets/runtime/types/ets_object.h"
 #include "plugins/ets/runtime/types/ets_string.h"
 #include "plugins/ets/runtime/types/ets_box_primitive-inl.h"
@@ -35,25 +37,39 @@ namespace ark::ets::intrinsics {
 
 void ValueAPISetFieldObject(EtsObject *obj, EtsLong i, EtsObject *val)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     auto executionCtx = EtsExecutionContext::GetCurrent();
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsObject> objHandle(executionCtx, obj);
     EtsHandle<EtsObject> valHandle(executionCtx, val);
-    ASSERT(objHandle.GetPtr() != nullptr);
     auto typeClass = objHandle->GetClass();
     auto fieldObject = typeClass->GetFieldByIndex(i);
+    if (UNLIKELY(fieldObject == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreRangeError, "field index is out of bounds");
+        return;
+    }
     objHandle->SetFieldObject(fieldObject, valHandle.GetPtr());
 }
 
 template <typename T>
 void SetFieldValue(EtsObject *obj, EtsLong i, T val)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     auto executionCtx = EtsExecutionContext::GetCurrent();
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsObject> objHandle(executionCtx, obj);
-    ASSERT(objHandle.GetPtr() != nullptr);
     auto typeClass = objHandle->GetClass();
     auto fieldObject = typeClass->GetFieldByIndex(i);
+    if (UNLIKELY(fieldObject == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreRangeError, "field index is out of bounds");
+        return;
+    }
     if (fieldObject->GetType()->IsBoxed()) {
         auto *boxedVal = EtsBoxPrimitive<T>::Create(executionCtx, val);
         objHandle->SetFieldObject(fieldObject, boxedVal);
@@ -104,29 +120,41 @@ void ValueAPISetFieldDouble(EtsObject *obj, EtsLong i, EtsDouble val)
 
 void ValueAPISetFieldByNameObject(EtsObject *obj, EtsString *name, EtsObject *val)
 {
+    if (UNLIKELY(obj == nullptr) || UNLIKELY(name == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     auto executionCtx = EtsExecutionContext::GetCurrent();
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsObject> objHandle(executionCtx, obj);
     EtsHandle<EtsString> nameHandle(executionCtx, name);
     EtsHandle<EtsObject> valHandle(executionCtx, val);
-    ASSERT(objHandle.GetPtr() != nullptr);
-    ASSERT(nameHandle.GetPtr() != nullptr);
     auto typeClass = objHandle->GetClass();
     auto fieldObject = ManglingUtils::GetFieldIDByDisplayName(typeClass, nameHandle->GetMutf8());
+    if (UNLIKELY(fieldObject == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "field is not found by name");
+        return;
+    }
     objHandle->SetFieldObject(fieldObject, valHandle.GetPtr());
 }
 
 template <typename T>
 void SetFieldByNameValue(EtsObject *obj, EtsString *name, T val)
 {
+    if (UNLIKELY(obj == nullptr) || UNLIKELY(name == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     auto executionCtx = EtsExecutionContext::GetCurrent();
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsObject> objHandle(executionCtx, obj);
     EtsHandle<EtsString> nameHandle(executionCtx, name);
-    ASSERT(objHandle.GetPtr() != nullptr);
-    ASSERT(nameHandle.GetPtr() != nullptr);
     auto typeClass = objHandle->GetClass();
     auto fieldObject = ManglingUtils::GetFieldIDByDisplayName(typeClass, nameHandle->GetMutf8());
+    if (UNLIKELY(fieldObject == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "field is not found by name");
+        return;
+    }
     if (fieldObject->GetType()->IsBoxed()) {
         auto *boxedVal = EtsBoxPrimitive<T>::Create(executionCtx, val);
         objHandle->SetFieldObject(fieldObject, boxedVal);
@@ -177,22 +205,42 @@ void ValueAPISetFieldByNameDouble(EtsObject *obj, EtsString *name, EtsDouble val
 
 EtsObject *ValueAPIGetFieldObject(EtsObject *obj, EtsLong i)
 {
-    ASSERT(obj != nullptr);
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto fieldObject = obj->GetClass()->GetFieldByIndex(i);
+    if (UNLIKELY(fieldObject == nullptr)) {
+        auto *executionCtx = EtsExecutionContext::GetCurrent();
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreRangeError, "field index is out of bounds");
+        return nullptr;
+    }
     return obj->GetFieldObject(fieldObject);
 }
 
 template <typename T>
 T GetFieldValue(EtsObject *obj, EtsLong i)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return T {};
+    }
     auto executionCtx = EtsExecutionContext::GetCurrent();
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsObject> objHandle(executionCtx, obj);
-    ASSERT(objHandle.GetPtr() != nullptr);
     auto typeClass = objHandle->GetClass();
     auto fieldObject = typeClass->GetFieldByIndex(i);
+    if (UNLIKELY(fieldObject == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreRangeError, "field index is out of bounds");
+        return T {};
+    }
     if (fieldObject->GetType()->IsBoxed()) {
-        return EtsBoxPrimitive<T>::FromCoreType(objHandle->GetFieldObject(fieldObject))->GetValue();
+        auto *boxedObj = objHandle->GetFieldObject(fieldObject);
+        if (UNLIKELY(boxedObj == nullptr)) {
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "boxed field value is null");
+            return T {};
+        }
+        return EtsBoxPrimitive<T>::FromCoreType(boxedObj)->GetValue();
     }
     return objHandle->GetFieldPrimitive<T>(fieldObject);
 }
@@ -240,11 +288,18 @@ EtsDouble ValueAPIGetFieldDouble(EtsObject *obj, EtsLong i)
 EtsObject *ValueAPIGetFieldByNameObject(EtsObject *obj, EtsString *name)
 {
     auto executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(obj == nullptr) || UNLIKELY(name == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsObject> objHandle(executionCtx, obj);
-    ASSERT(objHandle.GetPtr() != nullptr);
     auto typeClass = objHandle->GetClass();
     auto fieldObject = ManglingUtils::GetFieldIDByDisplayName(typeClass, name->GetMutf8());
+    if (UNLIKELY(fieldObject == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "field is not found by name");
+        return nullptr;
+    }
     return objHandle->GetFieldObject(fieldObject);
 }
 
@@ -252,13 +307,25 @@ template <typename T>
 T GetFieldByNameValue(EtsObject *obj, EtsString *name)
 {
     auto executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(obj == nullptr) || UNLIKELY(name == nullptr)) {
+        ThrowNullPointerException();
+        return T {};
+    }
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsObject> objHandle(executionCtx, obj);
-    ASSERT(objHandle.GetPtr() != nullptr);
     auto typeClass = objHandle->GetClass();
     auto fieldObject = ManglingUtils::GetFieldIDByDisplayName(typeClass, name->GetMutf8());
+    if (UNLIKELY(fieldObject == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "field is not found by name");
+        return T {};
+    }
     if (fieldObject->GetType()->IsBoxed()) {
-        return EtsBoxPrimitive<T>::FromCoreType(objHandle->GetFieldObject(fieldObject))->GetValue();
+        auto *boxedObj = objHandle->GetFieldObject(fieldObject);
+        if (UNLIKELY(boxedObj == nullptr)) {
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "boxed field value is null");
+            return T {};
+        }
+        return EtsBoxPrimitive<T>::FromCoreType(boxedObj)->GetValue();
     }
     return objHandle->GetFieldPrimitive<T>(fieldObject);
 }
@@ -305,21 +372,50 @@ EtsDouble ValueAPIGetFieldByNameDouble(EtsObject *obj, EtsString *name)
 
 EtsLong ValueAPIGetArrayLength(EtsObject *obj)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return EtsArray::FromEtsObject(obj)->GetLength();
 }
 
 void ValueAPISetElementObject(EtsObject *obj, EtsLong i, EtsObject *val)
 {
-    EtsObjectArray::FromEtsObject(obj)->Set(i, val);
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
+    auto *arr = EtsObjectArray::FromEtsObject(obj);
+    if (UNLIKELY(i < 0 || i >= static_cast<EtsLong>(arr->GetLength()))) {
+        auto *executionCtx = EtsExecutionContext::GetCurrent();
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreArrayIndexOutOfBoundsError,
+                          "array index out of bounds");
+        return;
+    }
+    arr->Set(i, val);
 }
 
 template <typename P, typename T>
 void SetElement(EtsObject *obj, EtsLong i, T val)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     auto executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(i < 0 || i >= static_cast<EtsLong>(EtsArray::FromEtsObject(obj)->GetLength()))) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreArrayIndexOutOfBoundsError,
+                          "array index out of bounds");
+        return;
+    }
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     auto typeClass = obj->GetClass();
-    if (!typeClass->GetComponentType()->IsBoxed()) {
+    auto *componentType = typeClass->GetComponentType();
+    if (UNLIKELY(componentType == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "object is not an array instance");
+        return;
+    }
+    if (!componentType->IsBoxed()) {
         VMHandle<P> arrHandle(executionCtx->GetMT(), obj->GetCoreType());
         ASSERT(arrHandle.GetPtr() != nullptr);
         arrHandle->Set(i, val);
@@ -376,24 +472,54 @@ void ValueAPISetElementDouble(EtsObject *obj, EtsLong i, EtsDouble val)
 
 EtsObject *ValueAPIGetElementObject(EtsObject *obj, EtsLong i)
 {
-    return EtsObjectArray::FromEtsObject(obj)->Get(i);
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    auto *arr = EtsObjectArray::FromEtsObject(obj);
+    if (UNLIKELY(i < 0 || i >= static_cast<EtsLong>(arr->GetLength()))) {
+        auto *executionCtx = EtsExecutionContext::GetCurrent();
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreArrayIndexOutOfBoundsError,
+                          "array index out of bounds");
+        return nullptr;
+    }
+    return arr->Get(i);
 }
 
 template <typename P>
 typename P::ValueType GetElement(EtsObject *obj, EtsLong i)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return typename P::ValueType {};
+    }
     auto executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(i < 0 || i >= static_cast<EtsLong>(EtsArray::FromEtsObject(obj)->GetLength()))) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreArrayIndexOutOfBoundsError,
+                          "array index out of bounds");
+        return typename P::ValueType {};
+    }
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     auto typeClass = obj->GetClass();
     ASSERT(typeClass != nullptr);
-    if (!typeClass->GetComponentType()->IsBoxed()) {
+    auto *componentType = typeClass->GetComponentType();
+    if (UNLIKELY(componentType == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "object is not an array instance");
+        return typename P::ValueType {};
+    }
+    if (!componentType->IsBoxed()) {
         VMHandle<P> arrHandle(executionCtx->GetMT(), obj->GetCoreType());
         ASSERT(arrHandle.GetPtr() != nullptr);
         return arrHandle->Get(i);
     }
     VMHandle<EtsObjectArray> arrHandle(executionCtx->GetMT(), obj->GetCoreType());
     ASSERT(arrHandle.GetPtr() != nullptr);
-    auto value = EtsBoxPrimitive<typename P::ValueType>::FromCoreType(arrHandle->Get(i));
+    auto *element = arrHandle->Get(i);
+    if (UNLIKELY(element == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError, "boxed array element is null");
+        return typename P::ValueType {};
+    }
+    auto value = EtsBoxPrimitive<typename P::ValueType>::FromCoreType(element);
     return value->GetValue();
 }
 
