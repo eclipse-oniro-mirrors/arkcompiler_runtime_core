@@ -261,8 +261,13 @@ size_t GenerationalSpaces::GetCurrentFreeTenuredSize() const
 size_t GenerationalSpaces::GetCurrentFreeYoungSizeUnsafe() const
 {
     size_t allOccupiedYoungSize = youngSizeInSeparatePools_ + youngSizeInSharedPools_;
-    ASSERT(youngSpace_.GetCurrentSize() >= allOccupiedYoungSize);
-    return youngSpace_.GetCurrentSize() - allOccupiedYoungSize;
+    size_t currentYoungSize = youngSpace_.GetCurrentSize();
+    ASSERT(currentYoungSize <= youngSpace_.GetMaxSize());
+    // Young space can be temporarily over-occupied after max size reducing (for example, sensitive scenario end)
+    if (currentYoungSize <= allOccupiedYoungSize) {
+        return 0;
+    }
+    return currentYoungSize - allOccupiedYoungSize;
 }
 
 size_t GenerationalSpaces::GetCurrentFreeTenuredSizeUnsafe() const
@@ -320,7 +325,9 @@ void GenerationalSpaces::UpdateYoungSize(size_t desiredYoungSize)
         auto allOccupiedYoungSize = youngSizeInSharedPools_ + youngSizeInSeparatePools_;
         // we cannot reduce young size below already occupied
         auto desiredSize = std::max(desiredYoungSize, allOccupiedYoungSize);
-        youngSpace_.ReduceBy(youngSpace_.GetCurrentSize() - desiredSize);
+        if (desiredSize < youngSpace_.GetCurrentSize()) {
+            youngSpace_.ReduceBy(youngSpace_.GetCurrentSize() - desiredSize);
+        }
     } else if (desiredYoungSize > youngSpace_.GetCurrentSize()) {
         youngSpace_.IncreaseBy(desiredYoungSize - youngSpace_.GetCurrentSize());
     }
