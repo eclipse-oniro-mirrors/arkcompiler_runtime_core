@@ -25,9 +25,17 @@ type Task = () => void;
 */
 enum MessageStatus {
     NOT_EXECUTED = 0,
-    EXECUTED = 1,
-    CANCELLED = 2,
-    IN_EXECUTION = 3
+    CANCELLED = 1,
+    IN_EXECUTION = 2
+}
+
+class MessageEntry {
+    readonly message: concurrency.Message;
+    status: MessageStatus = MessageStatus.NOT_EXECUTED;
+
+    constructor(message: concurrency.Message) {
+        this.message = message;
+    }
 }
 
 export namespace concurrency {
@@ -39,7 +47,7 @@ export namespace concurrency {
         private handler: Handler;
         private worker: EAWorker;
         private messageMutex: Mutex;
-        private messages: Map<Message, MessageStatus>;
+        private messages: Set<MessageEntry>;
         private readonly defaultMessagewhat : int = -1000000;
         /**
          * Create a MessageHandler instance
@@ -56,7 +64,7 @@ export namespace concurrency {
             this.handler = handler;
             this.worker = worker as EAWorker;
             this.messageMutex = new Mutex();
-            this.messages = new Map<Message, MessageStatus>();
+            this.messages = new Set<MessageEntry>();
         }
 
         /**
@@ -186,32 +194,42 @@ export namespace concurrency {
          * @returns { boolean } True if the message was successfully sent, false otherwise
          */
         public sendMessage(message: Message): boolean {
+            const entry = new MessageEntry(message);
             try {
                 if (message.getTarget() != this || !this.worker.isAlive()) {
                     return false;
                 }
-                this.messageMutex.lock();
-                this.messages.set(message, MessageStatus.NOT_EXECUTED);
-                this.messageMutex.unlock();
-                let msgHandler = (msg: Message) => {
+                this.messageMutex.lockGuard(() => {
+                    this.messages.add(entry);
+                });
+                this.worker.run<void>((msg: Message) => {
                     this.messageMutex.lock();
-                    if (this.messages.get(msg) == MessageStatus.CANCELLED) {
-                        this.messages.delete(msg);
+                    try {
+                        if (entry.status == MessageStatus.CANCELLED) {
+                            this.messages.delete(entry);
+                            return;
+                        }
+                        entry.status = MessageStatus.IN_EXECUTION;
+                    } finally {
                         this.messageMutex.unlock();
-                        return;
                     }
-                    this.messages.set(msg, MessageStatus.IN_EXECUTION);
-                    this.messageMutex.unlock();
-                    this.handler(msg);
-                    this.messageMutex.lock();
-                    this.messages.set(msg, MessageStatus.EXECUTED);
-                    this.messageMutex.unlock();
-                };
-                this.worker.run<void>(msgHandler, message);
+                    try {
+                        this.handler(msg);
+                    } finally {
+                        this.deleteEntry(entry);
+                    }
+                }, message);
                 return true;
             } catch (e) {
+                this.deleteEntry(entry);
                 return false;
             }
+        }
+
+        private deleteEntry(entry: MessageEntry): void {
+            this.messageMutex.lockGuard(() => {
+                this.messages.delete(entry);
+            });
         }
 
         /**
@@ -228,26 +246,26 @@ export namespace concurrency {
 
         private hasMessage(pred: (value: MessageStatus, key: Message) => boolean): boolean {
             let res = false;
-            this.messageMutex.lock();
-            this.messages.forEach((value: MessageStatus, key: Message) => {
-                if (!res && pred(value, key)) {
-                    res = true;
-                }
+            this.messageMutex.lockGuard(() => {
+                this.messages.forEach((entry: MessageEntry) => {
+                    if (!res && pred(entry.status, entry.message)) {
+                        res = true;
+                    }
+                });
             });
-            this.messageMutex.unlock();
             return res;
         }
 
         private removeMessages(pred: (value: MessageStatus, key: Message) => boolean): boolean {
             let res = false;
-            this.messageMutex.lock();
-            this.messages.forEach((value: MessageStatus, key: Message) => {
-                if (pred(value, key)) {
-                    this.messages.set(key, MessageStatus.CANCELLED);
-                    res = true;
-                }
+            this.messageMutex.lockGuard(() => {
+                this.messages.forEach((entry: MessageEntry) => {
+                    if (pred(entry.status, entry.message)) {
+                        entry.status = MessageStatus.CANCELLED;
+                        res = true;
+                    }
+                });
             });
-            this.messageMutex.unlock();
             return res;
         }
     }

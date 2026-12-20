@@ -582,7 +582,7 @@ export final class AtomicFloat {
         do {
             expected = current;
             current = this.compareAndSwap(expected, expected + val);
-        } while(current != expected)
+        } while (Float.bitCastToInt(current) != Float.bitCastToInt(expected))
         return expected;
     }
     
@@ -600,7 +600,7 @@ export final class AtomicFloat {
         do {
             expected = current;
             current = this.compareAndSwap(expected, expected - val);
-        } while(current != expected)
+        } while (Float.bitCastToInt(current) != Float.bitCastToInt(expected))
         return expected;
     }
     
@@ -679,7 +679,7 @@ export final class AtomicDouble {
         do {
             expected = current;
             current = this.compareAndSwap(expected, expected + val);
-        } while(current != expected)
+        } while (Double.bitCastToLong(current) != Double.bitCastToLong(expected))
         return expected;
     }
     
@@ -697,7 +697,7 @@ export final class AtomicDouble {
         do {
             expected = current;
             current = this.compareAndSwap(expected, expected - val);
-        } while(current != expected)
+        } while (Double.bitCastToLong(current) != Double.bitCastToLong(expected))
         return expected;
     }
     

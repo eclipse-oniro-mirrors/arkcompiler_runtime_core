@@ -153,19 +153,15 @@ function testSendBooleanMessage() {
 function testHasMessages() {
     let eaw = new EAWorker();
     eaw.start();
-    let waiter1 = new Event();
-    let waiter2 = new Event();
-    let handler: concurrency.MessageHandler;
+    let handler = new concurrency.MessageHandler((msg: concurrency.Message) => {}, eaw);
 
-    handler = new concurrency.MessageHandler((msg: concurrency.Message) => {
-        if (msg.getCallback() != undefined) {
-            let cb = msg.getCallback() as Callback;
-            cb();
-        }
-    }, eaw);
+    // Post and inspect on the same worker before yielding to the queued messages.
+    let check = () => {
+        handler.sendEmptyMessage(MessageType.EMPTY);
+        handler.sendMessage(new concurrency.Message(MessageType.STRING, 'test', handler));
+        handler.sendMessage(new concurrency.Message(MessageType.NUMBER, 100, handler));
+        handler.sendMessage(new concurrency.Message(MessageType.BOOLEAN, true, handler));
 
-    let cb = () => {
-        waiter1.wait();
         arktest.assertEQ(handler.hasMessages(MessageType.EMPTY), true);
         arktest.assertEQ(handler.hasMessages(MessageType.STRING, 'test'), true);
         arktest.assertEQ(handler.hasMessages(MessageType.NUMBER, 100), true);
@@ -174,17 +170,13 @@ function testHasMessages() {
         arktest.assertEQ(handler.hasMessages(MessageType.STRING, 'wrong'), false);
         arktest.assertEQ(handler.hasMessages(MessageType.NUMBER, 999), false);
         arktest.assertEQ(handler.hasMessages(MessageType.ARRAY), false);
-        waiter2.fire();
-    }
+    };
 
-    handler.sendMessage(new concurrency.Message(cb, handler));
-    handler.sendEmptyMessage(MessageType.EMPTY);
-    handler.sendMessage(new concurrency.Message(MessageType.STRING, 'test', handler));
-    handler.sendMessage(new concurrency.Message(MessageType.NUMBER, 100, handler));
-    handler.sendMessage(new concurrency.Message(MessageType.BOOLEAN, true, handler));
-    waiter1.fire();
-    waiter2.wait();
-    eaw.join();
+    try {
+        eaw.run<void>(check).Await();
+    } finally {
+        eaw.quit();
+    }
 }
 
 function testMessageCounting() {
@@ -290,23 +282,17 @@ function testRemoveMultipleMessages() {
         let isMsg2 = handler1.removeMessages(MessageType.NUMBER, 100);
         let isMsg3 = handler1.removeMessages(MessageType.BOOLEAN, true);
 
-        if (isMsg1){
+        if (isMsg1) {
             arktest.assertEQ(handler1.hasMessages(MessageType.STRING, 'test'), false);
             --expectedExecuteCount;
-        } else {
-            arktest.assertEQ(handler1.hasMessages(MessageType.STRING, 'test'), true);
         }
-        if (isMsg2){
-           arktest.assertEQ(handler1.hasMessages(MessageType.NUMBER, 100), false);
-           --expectedExecuteCount;
-        } else {
-            arktest.assertEQ(handler1.hasMessages(MessageType.NUMBER, 100), true);
+        if (isMsg2) {
+            arktest.assertEQ(handler1.hasMessages(MessageType.NUMBER, 100), false);
+            --expectedExecuteCount;
         }
-        if (isMsg3){
-           arktest.assertEQ(handler1.hasMessages(MessageType.BOOLEAN, true), false);
-           --expectedExecuteCount;
-        } else {
-            arktest.assertEQ(handler1.hasMessages(MessageType.BOOLEAN, true), true);
+        if (isMsg3) {
+            arktest.assertEQ(handler1.hasMessages(MessageType.BOOLEAN, true), false);
+            --expectedExecuteCount;
         }
         waiter2.fire();
     };
@@ -322,6 +308,10 @@ function testRemoveMultipleMessages() {
     eaw1.quit();
     eaw2.quit();
     arktest.assertEQ(executeCount, expectedExecuteCount);
+    // A failed removal may race with callback completion. Check the queue once the worker has stopped.
+    arktest.assertEQ(handler1.hasMessages(MessageType.STRING, 'test'), false);
+    arktest.assertEQ(handler1.hasMessages(MessageType.NUMBER, 100), false);
+    arktest.assertEQ(handler1.hasMessages(MessageType.BOOLEAN, true), false);
 }
 
 function testHasMessage2() {

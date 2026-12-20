@@ -57,6 +57,28 @@ function nonconcurrentFetchSub() {
     arktest.assertEQ(atomicDouble.load(), 14);
 }
 
+function nonconcurrentFetchAddSpecialValues() {
+    let atomicDouble = new AtomicDouble(Double.POSITIVE_INFINITY);
+    arktest.assertEQ(atomicDouble.fetchAdd(1), Double.POSITIVE_INFINITY);
+
+    atomicDouble.store(5);
+    arktest.assertEQ(atomicDouble.fetchAdd(Double.NaN), 5);
+    arktest.assertTrue(Double.isNaN(atomicDouble.load()));
+    arktest.assertTrue(Double.isNaN(atomicDouble.fetchAdd(1)));
+    arktest.assertTrue(Double.isNaN(atomicDouble.load()));
+}
+
+function nonconcurrentFetchSubSpecialValues() {
+    let atomicDouble = new AtomicDouble(Double.NEGATIVE_INFINITY);
+    arktest.assertEQ(atomicDouble.fetchSub(1), Double.NEGATIVE_INFINITY);
+
+    atomicDouble.store(5);
+    arktest.assertEQ(atomicDouble.fetchSub(Double.NaN), 5);
+    arktest.assertTrue(Double.isNaN(atomicDouble.load()));
+    arktest.assertTrue(Double.isNaN(atomicDouble.fetchSub(1)));
+    arktest.assertTrue(Double.isNaN(atomicDouble.load()));
+}
+
 function concurrentLoadStoreTest() {
     let atomicDouble = new AtomicDouble(1);
     let count : double = 0;
@@ -186,6 +208,8 @@ function main() {
     suite.addTest('nonconcurrentCompareAndSwap', nonconcurrentCompareAndSwapTest);
     suite.addTest('nonconcurrentFetchAdd', nonconcurrentFetchAdd);
     suite.addTest('nonconcurrentFetchSub', nonconcurrentFetchSub);
+    suite.addTest('nonconcurrentFetchAddSpecialValues', nonconcurrentFetchAddSpecialValues);
+    suite.addTest('nonconcurrentFetchSubSpecialValues', nonconcurrentFetchSubSpecialValues);
     suite.addTest('concurrentLoadStoreTest', concurrentLoadStoreTest);
     suite.addTest('concurrentExchangeTest', concurrentExchangeTest);
     suite.addTest('concurrentCompareAndSwap', concurrentCompareAndSwapTest);
