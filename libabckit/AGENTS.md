@@ -69,6 +69,7 @@ These files validate arguments, set last-error, perform **target dispatch** (dyn
 
 - **src/adapter_dynamic/** — **dynamic** runtime only
 - **src/adapter_static/** — **static** runtime only
+  - Static module renames use the defining module's object literal index. A literal can have a host in another module's namespace or no host. Keep the record, constructor signature and all type IDs (including arrays and unions) in sync. Reindex literals only after instruction refresh. Reject conflicting record names before mutation and discard a file if a later failure leaves a partial rename.
 
 **Rule:** Do not include both runtimes' headers in the same `.cpp`; the repo enforces separation (header name collisions and include-path setup).
 
