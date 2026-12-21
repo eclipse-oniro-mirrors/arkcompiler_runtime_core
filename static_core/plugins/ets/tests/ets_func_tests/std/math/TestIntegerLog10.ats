@@ -48,7 +48,7 @@ function bad():int {
 
 function good(v: int, expected: int):int {
     try {
-        if (log10(v) == expected) {
+        if (log10(v).toInt() == expected) {
             return 0;
         }
         return 1;

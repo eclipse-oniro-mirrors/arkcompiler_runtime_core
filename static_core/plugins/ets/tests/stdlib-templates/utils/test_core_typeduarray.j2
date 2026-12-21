@@ -338,7 +338,7 @@ function assertArrayEqualsToTypedArray(source: FixedArray<{{.item.primitiveType}
     if (origin.length.toInt() != source.length.toInt()) {
         return fail;
     }
-    for (let i: int; i< origin.length; i++) {
+    for (let i: int = 0; i< origin.length; i++) {
         let tv: {{.item.primitiveType}} = origin[i]{{.item.cast2primitive}};;
         let sv: {{.item.primitiveType}} = source[i];
         if (tv != sv) {

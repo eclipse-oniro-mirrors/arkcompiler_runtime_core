@@ -14,6 +14,7 @@
  */
 
 
+{% set widen = '' if item.type == 'BigInt' else '.toDouble()' %}
 const success: int = 0;
 const fail: int = 1;
 
@@ -1056,7 +1057,7 @@ function testTypedUArrayForEach(): number {
   // Compare the modified array with the expected result
   const expectedArray = [2, 4, 6, 8, 10];
   for (let i = 0; i < resultArray.length; i++) {
-    if (resultArray[i] != {{.item.create}}(expectedArray[i])) {
+    if (resultArray[i] != {{.item.create}}(expectedArray[i]){{.widen}}) {
       console.log("Test failed. testTypedUArrayForEach: " + JSON.stringify(resultArray[i]));
       return fail;
     }
@@ -1092,7 +1093,7 @@ function testTypedUArrayForEachValueIndexCallback(): number {
     // Compare the modified array with the expected result
     const expectedArray = [2, 4, 6, 8, 10];
     for (let i = 0; i < resultArray.length; i++) {
-      if (resultArray[i] != {{.item.create}}(expectedArray[i])) {
+      if (resultArray[i] != {{.item.create}}(expectedArray[i]){{.widen}}) {
         console.log("Test failed. testTypedUArrayForEach: " + JSON.stringify(resultArray[i]));
         return fail;
       }
@@ -1130,7 +1131,7 @@ function testTypedUArrayForEachValueCallback(): number {
     // Compare the modified array with the expected result
     const expectedArray = [2, 4, 6, 8, 10];
     for (let i = 0; i < resultArray.length; i++) {
-      if (resultArray[i] != {{.item.create}}(expectedArray[i])) {
+      if (resultArray[i] != {{.item.create}}(expectedArray[i]){{.widen}}) {
         console.log("Test failed. testTypedUArrayForEach: " + JSON.stringify(resultArray[i]));
         return fail;
       }
@@ -1167,7 +1168,7 @@ function testTypedUArrayForEachNoArgsCallback(): number {
     // Compare the modified array with the expected result
     const expectedArray = [2, 4, 6, 8, 10];
     for (let i = 0; i < resultArray.length; i++) {
-        if (resultArray[i] != {{.item.create}}(expectedArray[i])) {
+        if (resultArray[i] != {{.item.create}}(expectedArray[i]){{.widen}}) {
             console.log("Test failed. testTypedUArrayForEachNoArgsCallback: " + JSON.stringify(resultArray[i]));
             return fail;
         }
@@ -1189,12 +1190,12 @@ const testTypedArrayGet = parametrize<ObjectTypeAndExpectations<boolean[]>>(
     const array = args[0]
     const expected = args[1]
 
-    const isMinusOneThrows = testTypedArrayGetError(array, -1) == success
-    const isLengthThrows = testTypedArrayGetError(array, array.length) == success
+    const isMinusOneThrows = testTypedArrayGetError(array, -1) == success.toDouble()
+    const isLengthThrows = testTypedArrayGetError(array, array.length) == success.toDouble()
 
     let isCorrectValues = true
     for (let i = 0; i < array.length; i++) {
-      if (array[i] != {{.item.create}}((i + 1) * 10)) {
+      if (array[i] != {{.item.create}}((i + 1) * 10){{.widen}}) {
         isCorrectValues = false
         break
       }
@@ -1236,8 +1237,8 @@ const testTypedArraySet = parametrize<ObjectTypeAndExpectations<boolean[]>>(
     const expected = args[1]
     const value = 100
 
-    const isMinusOneThrows = testTypedArraySetError(array, -1, value) == success
-    const isLengthThrows = testTypedArraySetError(array, array.length, value) == success
+    const isMinusOneThrows = testTypedArraySetError(array, -1, value) == success.toDouble()
+    const isLengthThrows = testTypedArraySetError(array, array.length, value) == success.toDouble()
 
     {%- if item.objectType != 'BigUint64Array' %}
 

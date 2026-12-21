@@ -156,7 +156,7 @@ function testTypedUArrayIteratorAfterModification(): number {
     counter++;
   }
 
-  if (counter != typedUArray.length) { 
+  if (counter != typedUArray.length.toDouble()) { 
     return fail;
   }
 

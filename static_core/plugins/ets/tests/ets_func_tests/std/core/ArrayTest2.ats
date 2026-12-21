@@ -68,12 +68,12 @@ function key(): int {
         while (true) {
             const v = iterator.next();
             if (v.done) {
-                if ((idx != arr.length) || (idx != dd.length)) {
+                if ((idx != arr.length.toDouble()) || (idx != dd.length.toDouble())) {
                     return fail;
                 }
                 return success;
             }
-            if ((v.value != idx) || (v.value == undefined)) {
+            if ((v.value != idx.toInt()) || (v.value == undefined)) {
                 return fail;
             }
             idx = idx + 1;
@@ -160,8 +160,8 @@ function findWithFuncArg1(): int {
         const fnNegative = (elem: number): boolean => { return elem < 0; };
         const fnUndefined = (elem: Number): boolean => { return elem == undefined; };
         const fnNull = (elem: Number): boolean => { return elem == null; };
-        if (arr.find(fnPositive) != 12) { return fail; }
-        if (arr.find(fnNegative) != -1) { return fail; }
+        if (arr.find(fnPositive) != 12.0) { return fail; }
+        if (arr.find(fnNegative) != -1.0) { return fail; }
         if (arr.find(fnUndefined) != undefined) { return fail; }
         if (arr.find(fnNull) != undefined) { return fail; }
         return success;

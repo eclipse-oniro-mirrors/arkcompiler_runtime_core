@@ -46,12 +46,12 @@ function testIteratorWithNonEmptySet(): int {
     const iterator = set.$_iterator();
     
     let v = iterator.next();
-    if (v.done || v.value != 1) {
+    if (v.done || v.value != 1.0) {
         return RESULT_FAILURE;
     }
     
     v = iterator.next();
-    if (v.done || v.value != 2) {
+    if (v.done || v.value != 2.0) {
         return RESULT_FAILURE;
     }
     
@@ -69,7 +69,7 @@ function testIteratorBoundaryConditions(): int {
     const iterator = set.$_iterator();
     
     let v = iterator.next();
-    if (v.done || v.value != 1) {
+    if (v.done || v.value != 1.0) {
         return RESULT_FAILURE;
     }
     
@@ -108,17 +108,17 @@ function testIteratorWithNonEmptyReadonlySet(): int {
     const iterator = set.values();
 
     let v = iterator.next();
-    if (v.done || v.value != 1) {
+    if (v.done || v.value != 1.0) {
         return RESULT_FAILURE;
     }
 
     v = iterator.next();
-    if (v.done || v.value != 2) {
+    if (v.done || v.value != 2.0) {
         return RESULT_FAILURE;
     }
 
     v = iterator.next();
-    if (v.done || v.value != 3) {
+    if (v.done || v.value != 3.0) {
         return RESULT_FAILURE;
     }
 

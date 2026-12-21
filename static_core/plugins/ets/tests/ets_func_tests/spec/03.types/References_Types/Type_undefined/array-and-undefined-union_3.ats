@@ -36,7 +36,7 @@ function callMe(a : Array<Test> | undefined ): int {
     result += check(a!.length === 1)
     result += check(a?.length === 1)
 
-    result += check(a![0].n === 42)
+    result += check(a![0].n === 42.0)
 
     result += check(a![0].n! >    0)
     result += check(a![0].n! === 42)

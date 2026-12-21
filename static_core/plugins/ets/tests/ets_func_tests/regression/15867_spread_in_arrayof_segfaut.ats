@@ -29,7 +29,7 @@ class Leaf implements Branch {
 
 function checkLength(a: Object, expected: number): boolean {
     let test = a as Array<object>;
-    let cr = test.length == expected;
+    let cr = test.length.toDouble() == expected;
     return cr
 }
 

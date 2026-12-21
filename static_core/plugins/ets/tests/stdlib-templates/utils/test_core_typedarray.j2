@@ -84,6 +84,8 @@ const source: FixedArray<{{.item.primitiveType}}> = {{.item.data}};
 {% set posInf =       item.primitiveType[0].upper() + item.primitiveType[1:] + '.POSITIVE_INFINITY' %}
 {% set negInf = '-' + item.primitiveType[0].upper() + item.primitiveType[1:] + '.NEGATIVE_INFINITY' %}
 {% set skipInfinity = True if item.primitiveType == 'float' or item.primitiveType == 'double' else False %}
+{% set skipInfinity = False %}
+{% set negateCast = '' if item.type == 'BigInt' else item.cast2primitive %}
 
 function createArraySetAndGet(): int {
     let ss = new ArrayBuffer(source.length.toInt() * {{.item.primitiveSizeBytes}});
@@ -358,7 +360,7 @@ function testMap(): int {
             continue;
         }
     {%- endif %}
-        if (target[i]{{.item.cast2primitive}} != -source[i]) {
+        if (target[i]{{.item.cast2primitive}} != (-source[i]){{.negateCast}}) {
             console.println("Array data mismatch");
             return fail;
         }
@@ -394,7 +396,7 @@ function assertArrayEqualsToTypedArray(source: FixedArray<{{.item.primitiveType}
     if (origin.length.toInt() != source.length.toInt()) {
         return fail;
     }
-    for (let i: int; i < origin.length; i++) {
+    for (let i: int = 0; i < origin.length; i++) {
         let tv: {{.item.primitiveType}} = origin[i]{{.item.cast2primitive}};
         let sv: {{.item.primitiveType}} = source[i] as {{.item.primitiveType}};
         if (tv != sv) {

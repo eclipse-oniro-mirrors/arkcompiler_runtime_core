@@ -14,6 +14,7 @@
  */
 
 
+{% set widen = '' if item.type == 'BigInt' else '.toDouble()' %}
 const success: int = 0;
 const fail: int = 1;
 
@@ -274,7 +275,7 @@ function testTypedUArrayIteratorSingleElement(): number {
   let singleIterator = singleArray.$_iterator();
   let singleNext = singleIterator.next();
 
-  if (singleNext.done || singleNext.value != {{.item.create}}(99)) {
+  if (singleNext.done || singleNext.value != {{.item.create}}(99){{.widen}}) {
     return fail;
   }
 
@@ -337,7 +338,7 @@ function testTypedUArrayIteratorAfterModification(): number {
 
   // Modify a value
   typedUArray[0] = {{.item.create}}(99);
-  if(typedUArray.$_iterator().next().value != {{.item.create}}(99)){
+  if(typedUArray.$_iterator().next().value != {{.item.create}}(99){{.widen}}){
     return fail;
   }
 

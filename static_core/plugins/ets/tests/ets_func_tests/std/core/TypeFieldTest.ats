@@ -68,7 +68,7 @@ function testField(): int {
             test(xf.getOwnerType().equals(Type.of(new Point())),            "   OwnerType: Point") +
             test(xf.getType() == DoubleType.VAL,                            "   Type: double") +
             test(xf.getAttributes() == 0,                                   "   no attributes") +
-            test(xf.getAccessModifier() == AccessModifier.PROTECTED,        "   protected access modififer") +
+            test(xf.getAccessModifier() == AccessModifier.PROTECTED.toInt(),        "   protected access modififer") +
             test(!xf.isReadonly(),                                          "   not readonly") +
             test(isInherited(xf, pt),                                       "   inherited") +
             test(!xf.isStatic(),                                            "   not static") +
@@ -76,7 +76,7 @@ function testField(): int {
             test(yf.getOwnerType().equals(Type.of(new Point())),            "   OwnerType: Point") +
             test(yf.getType() == DoubleType.VAL,                            "   Type: double") +
             test(yf.getAttributes() == 0,                                   "   no attributes") +
-            test(yf.getAccessModifier() == AccessModifier.PUBLIC,           "   public access modififer") +
+            test(yf.getAccessModifier() == AccessModifier.PUBLIC.toInt(),           "   public access modififer") +
             test(!yf.isReadonly(),                                          "   not readonly") +
             test(isInherited(yf, pt),                                       "   inherited") +
             test(!yf.isStatic(),                                            "   not static") +
@@ -84,7 +84,7 @@ function testField(): int {
             test(sf.getOwnerType().equals(pt),                              "   OwnerType: Point3D") +
             test(sf.getType() == IntType.VAL,                               "   Type: int") +
             test(sf.getAttributes() == 0,                                   "   no attributes") +
-            test(sf.getAccessModifier() == AccessModifier.PRIVATE,          "   private access modifier") +
+            test(sf.getAccessModifier() == AccessModifier.PRIVATE.toInt(),          "   private access modifier") +
             test(!sf.isReadonly(),                                          "   not readonly") +
             test(!isInherited(sf, pt),                                      "   not inherited") +
             test(!sf.isStatic(),                                            "   not static") +
@@ -92,7 +92,7 @@ function testField(): int {
             test(zf.getOwnerType().equals(pt),                              "   OwnerType: Point3D") +
             test(zf.getType() == DoubleType.VAL,                            "   Type: double") +
             test(zf.getAttributes() == Attributes.STATIC,                   "   static attribute") +
-            test(zf.getAccessModifier() == AccessModifier.PUBLIC,           "   public access modififer") +
+            test(zf.getAccessModifier() == AccessModifier.PUBLIC.toInt(),           "   public access modififer") +
             test((zf.getStaticValue() as Double) == Point3D.ZERO, "   static value") +
             test(!zf.isReadonly(),                                          "   not readonly") +
             test(!isInherited(zf, pt),                                      "   not inherited") +
@@ -101,7 +101,7 @@ function testField(): int {
             test(rf.getOwnerType().equals(pt),                              "   OwnerType: Point3D") +
             test(rf.getType() == IntType.VAL,                               "   Type: int") +
             test(rf.getAttributes() == Attributes.READONLY,                 "   readonly attribute") +
-            test(rf.getAccessModifier() == AccessModifier.PUBLIC,           "   public access modififer") +
+            test(rf.getAccessModifier() == AccessModifier.PUBLIC.toInt(),           "   public access modififer") +
             test(rf.isReadonly(),                                           "   readonly") +
             test(!isInherited(rf, pt),                                      "   not inherited") +
             test(!rf.isStatic(),                                            "   not static")

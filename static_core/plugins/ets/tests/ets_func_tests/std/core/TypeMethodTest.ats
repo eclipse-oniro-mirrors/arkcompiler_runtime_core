@@ -162,7 +162,7 @@ function testMethod() {
 
     return test(cMethod.getName() == "constructor",                            "MethodName: constructor") +
             test(cMethod.getAttributes() == Attributes.CONSTRUCTOR,             "   constructor attrib") +
-            test(cMethod.getAccessModifier() == AccessModifier.PUBLIC,          "   public access modifier") +
+            test(cMethod.getAccessModifier() == AccessModifier.PUBLIC.toInt(),          "   public access modifier") +
             test(!isInherited(cMethod, hwt),                                    "   not inherited") +
             test(!isOverrided(cMethod, hwt),                                    "   not override") +
             test(!cMethod.isStatic(),                                           "   not static") +
@@ -174,7 +174,7 @@ function testMethod() {
             test(!cMethod.isSetter(),                                           "   not setter") +
             test(getterMethod.getName() == "%%get-state",                        "MethodName: %%get-state") +
             test(getterMethod.getAttributes() == Attributes.GETTER,             "   getter attrib") +
-            test(getterMethod.getAccessModifier() == AccessModifier.PUBLIC,     "   public access modifier") +
+            test(getterMethod.getAccessModifier() == AccessModifier.PUBLIC.toInt(),     "   public access modifier") +
             test(!isInherited(getterMethod, hwt),                               "   not inherited") +
             test(!isOverrided(getterMethod, hwt),                               "   not override") +
             test(!getterMethod.isStatic(),                                      "   not static") +
@@ -186,7 +186,7 @@ function testMethod() {
             test(!getterMethod.isAsync(),                                       "   not async") +
             test(setterMethod.getName() == "%%set-state",                        "MethodName: %%set-state") +
             test(setterMethod.getAttributes() == Attributes.SETTER,             "   setter attrib") +
-            test(setterMethod.getAccessModifier() == AccessModifier.PRIVATE,    "   private access modifier") +
+            test(setterMethod.getAccessModifier() == AccessModifier.PRIVATE.toInt(),    "   private access modifier") +
             test(!isInherited(setterMethod, hwt),                               "   not inherited") +
             test(!isOverrided(setterMethod, hwt),                               "   not override") +
             test(!setterMethod.isStatic(),                                      "   not static") +
@@ -198,7 +198,7 @@ function testMethod() {
             test(!setterMethod.isAsync(),                                       "   not async") +
             test(createFileExtMethod.getName() == "createFileExt",                     "MethodName: createFileExt") +
             test(createFileExtMethod.getAttributes() == Attributes.STATIC,             "   static attrib") +
-            test(createFileExtMethod.getAccessModifier() == AccessModifier.PUBLIC,     "   public access modifier") +
+            test(createFileExtMethod.getAccessModifier() == AccessModifier.PUBLIC.toInt(),     "   public access modifier") +
             test(!isInherited(createFileExtMethod, hwt),                               "   not inherited") +
             test(!isOverrided(createFileExtMethod, hwt),                               "   not override") +
             test(createFileExtMethod.isStatic(),                                       "   static") +
@@ -211,7 +211,7 @@ function testMethod() {
             test(testGetReceiverTypeError(createFileExtMethod!.getType()),             "   has no receiver") +
             test(overrideWriteMethod.getName() == "write",                             "MethodName: write") +
             test(overrideWriteMethod.getAttributes() == 0,                             "   no attributes") +
-            test(overrideWriteMethod.getAccessModifier() == AccessModifier.PUBLIC,     "   public access modifier") +
+            test(overrideWriteMethod.getAccessModifier() == AccessModifier.PUBLIC.toInt(),     "   public access modifier") +
             test(!isInherited(overrideWriteMethod, hwt),                               "   not inherited") +
             test(isOverrided(overrideWriteMethod, hwt),                                "   override") +
             test(!overrideWriteMethod.isStatic(),                                      "   not static") +
@@ -223,7 +223,7 @@ function testMethod() {
             test(!overrideWriteMethod.isAsync(),                                       "   not async") +
             test(abstractWriteMethod.getName() == "write",                             "MethodName: write") +
             test(abstractWriteMethod.getAttributes() == Attributes.ABSTRACT,           "   abstract attrib") +
-            test(abstractWriteMethod.getAccessModifier() == AccessModifier.PUBLIC,     "   public access modifier") +
+            test(abstractWriteMethod.getAccessModifier() == AccessModifier.PUBLIC.toInt(),     "   public access modifier") +
             test(!isInherited(abstractWriteMethod, wt),                                "   not inherited") +
             test(!isOverrided(abstractWriteMethod, wt),                                "   not override") +
             test(!abstractWriteMethod.isStatic(),                                      "   not static") +
@@ -235,7 +235,7 @@ function testMethod() {
             test(!abstractWriteMethod.isAsync(),                                       "   not async") +
             test(closeMethod.getName() == "close",                             "MethodName: close") +
             test(closeMethod.getAttributes() == 0,                             "   no attributes") +
-            test(closeMethod.getAccessModifier() == AccessModifier.PROTECTED,  "   protected access modifier") +
+            test(closeMethod.getAccessModifier() == AccessModifier.PROTECTED.toInt(),  "   protected access modifier") +
             test(isInherited(closeMethod, hwt),                                "   inherited") +
             test(!isOverrided(closeMethod, hwt),                               "   not override") +
             test(!closeMethod.isStatic(),                                      "   not static") +
@@ -247,7 +247,7 @@ function testMethod() {
             test(!closeMethod.isAsync(),                                       "   not async") +
             test(finalMethod.getName() == "finalMethod",                       "MethodName: finalMethod") +
             test(finalMethod.getAttributes() == Attributes.FINAL,              "   final attrib") +
-            test(finalMethod.getAccessModifier() == AccessModifier.PUBLIC,     "   public access modifier") +
+            test(finalMethod.getAccessModifier() == AccessModifier.PUBLIC.toInt(),     "   public access modifier") +
             test(!isInherited(finalMethod, hwt),                               "   not inherited") +
             test(!isOverrided(finalMethod, hwt),                               "   not override") +
             test(!finalMethod.isStatic(),                                      "   not static") +
@@ -259,7 +259,7 @@ function testMethod() {
             test(!finalMethod.isAsync(),                                       "   not async") +
             test(nativeMethod.getName() == "nativeMethod",                     "MethodName: nativeMethod") +
             test(nativeMethod.getAttributes() == Attributes.NATIVE,            "   native attrib") +
-            test(nativeMethod.getAccessModifier() == AccessModifier.PUBLIC,    "   public access modifier") +
+            test(nativeMethod.getAccessModifier() == AccessModifier.PUBLIC.toInt(),    "   public access modifier") +
             test(!isInherited(nativeMethod, hwt),                              "   not inherited") +
             test(!isOverrided(nativeMethod, hwt),                              "   not override") +
             test(!nativeMethod.isStatic(),                                     "   not static") +
@@ -271,7 +271,7 @@ function testMethod() {
             test(!nativeMethod.isAsync(),                                      "   not async") +
             test(asyncMethod.getName() == "asyncMethod",                       "MethodName: asyncMethod") +
             test(asyncMethod.getAttributes() == Attributes.ASYNC,              "   async attrib") +
-            test(asyncMethod.getAccessModifier() == AccessModifier.PUBLIC,     "   public access modifier") +
+            test(asyncMethod.getAccessModifier() == AccessModifier.PUBLIC.toInt(),     "   public access modifier") +
             test(!isInherited(asyncMethod, hwt),                               "   not inherited") +
             test(!isOverrided(asyncMethod, hwt),                               "   not override") +
             test(!asyncMethod.isStatic(),                                      "   not static") +

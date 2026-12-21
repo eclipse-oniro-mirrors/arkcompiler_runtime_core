@@ -91,7 +91,7 @@ function shiftUnshift(): int {
             return fail;
         }
         for (let i = 5; i >= 0; i--) {
-            if (a.shift()! != i + 1) {
+            if (a.shift()! != (i + 1).toDouble()) {
                 return fail
             }
             if (a.length != i) {
@@ -116,7 +116,7 @@ function pushPop(): int {
             return fail;
         }
         for (let i = 5; i >= 0; i--) {
-            if (a.pop()! != i + 1) {
+            if (a.pop()! != (i + 1).toDouble()) {
                 return fail
             }
             if (a.length != i) {
@@ -140,7 +140,7 @@ function at(): int {
             return fail;
         }
         for (let i = 5; i >= 0; i--) {
-            if (a.at(i)! != i) {
+            if (a.at(i)! != i.toDouble()) {
                 return fail
             }
         }

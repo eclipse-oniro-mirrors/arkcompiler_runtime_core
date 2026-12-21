@@ -141,8 +141,8 @@ function findLastFuncArg1(): int {
         const fnNegative = (elem: number): boolean => { return elem < 0; };
         const fnUndefined = (elem: Number): boolean => { return elem == undefined; };
         const fnNull = (elem: Number): boolean => { return elem == null; };
-        if (arr.findLast(fnPositive) != 12) { return fail; }
-        if (arr.findLast(fnNegative) != -5) { return fail; }
+        if (arr.findLast(fnPositive) != 12.0) { return fail; }
+        if (arr.findLast(fnNegative) != -5.0) { return fail; }
         if (arr.findLast(fnUndefined) != undefined) { return fail; }
         if (arr.findLast(fnNull) != undefined) { return fail; }
         return success;
