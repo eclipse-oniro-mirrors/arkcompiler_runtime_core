@@ -335,6 +335,7 @@ set(PANDA_COMPILER_TESTS_SOURCES
     tests/code_info_test.cpp
     tests/code_sink_test.cpp
     tests/const_folding_test.cpp
+    tests/countable_loop_parser_test.cpp
     tests/cse_test.cpp
     tests/deoptimize_elimination_test.cpp
     tests/escape_analysis_test.cpp
@@ -522,6 +523,7 @@ if(NOT PANDA_MINIMAL_VIXL AND PANDA_TARGET_AMD64 AND PANDA_WITH_TESTS)
             tests/codegen/codegen_test_1.cpp
             tests/codegen/codegen_test_2.cpp
             tests/codegen/codegen_optional_inputs_test.cpp
+            tests/codegen/new_array_codegen_test.cpp
         )
     endif()
     panda_add_gtest(

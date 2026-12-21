@@ -2849,13 +2849,13 @@ void Codegen::VisitNewArray(Inst *inst)
         return;
     }
 
-    auto lenInst = inst->GetDataFlowInput(0);
+    auto lenInst = inst->GetDataFlowInput(NewArrayInst::INDEX_SIZE);
     auto classArraySize = runtime->GetClassArraySize(GetArch());
     uint64_t arraySize = 0;
     uint64_t elementSize = runtime->GetArrayElementSize(method, arrayType);
     uint64_t alignment = runtime->GetTLABAlignment();
     if (lenInst->GetOpcode() == Opcode::Constant) {
-        ASSERT(lenInst->GetType() == DataType::INT64);
+        ASSERT(lenInst->GetType() == DataType::INT64 || lenInst->GetType() == DataType::INT32);
         arraySize = lenInst->CastToConstant()->GetIntValue() * elementSize + classArraySize;
         arraySize = (arraySize & ~(alignment - 1U)) + ((arraySize % alignment) != 0U ? alignment : 0U);
         if (arraySize > maxTlabSize) {

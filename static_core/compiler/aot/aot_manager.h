@@ -23,6 +23,7 @@
 #include "runtime/include/mem/panda_string.h"
 #include "runtime/include/method.h"
 #include "libarkbase/utils/expected.h"
+#include <vector>
 
 namespace ark::compiler {
 class RuntimeInterface;
@@ -41,7 +42,7 @@ public:
 
     NO_MOVE_SEMANTIC(AotManager);
     NO_COPY_SEMANTIC(AotManager);
-    ~AotManager() = default;
+    ~AotManager();
 
     Expected<bool, std::string> AddFile(const std::string &fileName, RuntimeInterface *runtime, uint32_t gcType,
                                         bool force = false);
@@ -154,9 +155,17 @@ public:
 
     bool InAotFileRange(uintptr_t pc)
     {
-        for (auto &aotFile : aotFiles_) {
-            auto code = reinterpret_cast<uintptr_t>(aotFile->GetCode());
-            if (pc >= code && pc < code + reinterpret_cast<uintptr_t>(aotFile->GetCodeSize())) {
+        // Signal-context safe: reads the immutable snapshot published by AddFile with release
+        // semantics. Must not acquire aotFilesLock_ here: mutexes are not
+        // async-signal-safe, and this check runs from the runtime signal handlers.
+        // Atomic with acquire order reason: pairs with the release store in
+        // AddFile so the lock-free reader sees the fully constructed snapshot.
+        auto *codeRanges = aotCodeRanges_.load(std::memory_order_acquire);
+        if (codeRanges == nullptr) {
+            return false;
+        }
+        for (auto &[code, codeSize] : codeRanges->ranges) {
+            if (pc >= code && pc < code + codeSize) {
                 return true;
             }
         }
@@ -165,7 +174,9 @@ public:
 
     bool HasAotFiles()
     {
-        return !aotFiles_.empty();
+        // Atomic with acquire order reason: pairs with the release store in AddFile.
+        // Signal-context safe; see InAotFileRange.
+        return aotCodeRanges_.load(std::memory_order_acquire) != nullptr;
     }
 
     void TryAddMethodToProfile(Method *method)
@@ -239,12 +250,27 @@ public:
     const panda_file::File *GetPandaFileBySnapshotIndex(uint32_t index) const;
 
 private:
+    // Immutable snapshot of {code address, code size} pairs for all loaded AOT files. Built by
+    // AddFile, published through aotCodeRanges_, and never mutated afterwards, so that
+    // signal-context readers can scan it lock-free.
+    struct AotCodeRanges {
+        std::vector<std::pair<uintptr_t, uintptr_t>> ranges;
+    };
+
     // CC-OFFNXT(G.NAM.03-CPP) project code style
     static constexpr char HASH_DELIM = '*';
     // CC-OFFNXT(G.NAM.03-CPP) project code style
     static constexpr char DELIM = ':';
-    PandaVector<std::unique_ptr<AotFile>> aotFiles_;
-    PandaUnorderedMap<std::string, AotPandaFile> filesMap_;
+    mutable os::memory::Mutex aotFilesLock_;
+    PandaVector<std::unique_ptr<AotFile>> aotFiles_ GUARDED_BY(aotFilesLock_);
+    PandaUnorderedMap<std::string, AotPandaFile> filesMap_ GUARDED_BY(aotFilesLock_);
+    // Current snapshot of AOT code ranges; see AotCodeRanges. Read from signal context without
+    // any lock, written only by AddFile under aotFilesLock_.
+    std::atomic<AotCodeRanges *> aotCodeRanges_ {nullptr};
+    // Superseded snapshots kept alive for signal-context readers; freed only in the destructor,
+    // after Runtime has uninstalled its signal handlers (Runtime::~Runtime removes them before
+    // destroying the class linker that owns this manager).
+    std::vector<AotCodeRanges *> retiredCodeRanges_ GUARDED_BY(aotFilesLock_);
     PandaString bootClassContext_ GUARDED_BY(profiledFilesLock_);
     PandaString appClassContext_ GUARDED_BY(profiledFilesLock_);
 
@@ -288,6 +314,11 @@ private:
         ParseClassContextToFileLocked(appClassContext_);
     }
     void ParseClassContextToFileLocked(std::string_view context) REQUIRES(profiledFilesLock_);
+
+    const AotFile *GetFileLocked(const std::string &fileName) const REQUIRES(aotFilesLock_);
+    // Builds a snapshot with the code ranges of every file in aotFiles_ and atomically publishes
+    // it for the lock-free signal-context readers (InAotFileRange/HasAotFiles).
+    void PublishCodeRangesLocked() REQUIRES(aotFilesLock_);
 };
 
 class AotClassContextCollector {

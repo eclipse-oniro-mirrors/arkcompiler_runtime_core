@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -653,14 +653,17 @@ std::optional<int64_t> BoundsRange::MulWithOverflowCheck(int64_t left, int64_t r
     if (left == 0 || right == 0) {
         return 0;
     }
+    // MIN_RANGE_VALUE * -1 overflows int64 and cannot be detected by the absolute-value guard
+    // below: clamping MIN_RANGE_VALUE to MAX_RANGE_VALUE loses the sign, making the magnitude
+    // look one smaller than it actually is.
+    if ((left == MIN_RANGE_VALUE && right == -1) || (right == MIN_RANGE_VALUE && left == -1)) {
+        return std::nullopt;
+    }
     int64_t leftAbs = (left == MIN_RANGE_VALUE ? MAX_RANGE_VALUE : std::abs(left));
     int64_t rightAbs = (right == MIN_RANGE_VALUE ? MAX_RANGE_VALUE : std::abs(right));
     if (leftAbs <= (MAX_RANGE_VALUE / rightAbs)) {
         // No overflow.
         return left * right;
-    }
-    if ((right > 0 && left > 0) || (right < 0 && left < 0)) {
-        return std::nullopt;
     }
     return std::nullopt;
 }

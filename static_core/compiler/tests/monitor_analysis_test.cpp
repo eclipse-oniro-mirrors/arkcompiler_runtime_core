@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2021-2024 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -322,6 +322,46 @@ TEST_F(MonitorAnalysisTest, InconsistentMonitorsNumberCase1)
     }
     GetGraph()->RunPass<MonitorAnalysis>();
     EXPECT_FALSE(GetGraph()->IsAnalysisValid<MonitorAnalysis>());
+}
+
+/*
+ *    A failing analysis is re-run on every RunPass, so the same graph with an inconsistent
+ *    MonitorEntry/MonitorExit number is re-analyzed MARKERS_NUM + 1 times. Every run must return
+ *    its graph marker; a marker leaked on the early-return path would occupy one of the
+ *    MARKERS_NUM marker slots and make NewMarker fail on the last iteration.
+ */
+TEST_F(MonitorAnalysisTest, InconsistentMonitorsDoNotLeakMarkers)
+{
+    GRAPH(GetGraph())
+    {
+        PARAMETER(0U, 1U).u64();
+        PARAMETER(1U, 2U).ref();
+        CONSTANT(2U, 10U);
+        BASIC_BLOCK(2U, 3U, 4U)
+        {
+            INST(4U, Opcode::Compare).b().Inputs(0U, 2U);
+            INST(5U, Opcode::IfImm).SrcType(DataType::BOOL).CC(CC_NE).Imm(0U).Inputs(4U);
+        }
+        BASIC_BLOCK(3U, 4U)
+        {
+            INST(6U, Opcode::SaveState).Inputs(0U, 1U, 2U).SrcVregs({0U, 1U, 2U});
+            INST(7U, Opcode::Monitor).v0id().Entry().Inputs(1U, 6U);
+        }
+        BASIC_BLOCK(4U, 5U) {}
+        BASIC_BLOCK(5U, 6U)
+        {
+            INST(12U, Opcode::SaveState).Inputs(0U, 1U, 2U).SrcVregs({0U, 1U, 2U});
+            INST(13U, Opcode::Monitor).v0id().Exit().Inputs(1U, 12U);
+        }
+        BASIC_BLOCK(6U, -1L)
+        {
+            INST(15U, Opcode::ReturnVoid);
+        }
+    }
+    for (uint32_t i = 0; i < MARKERS_NUM + 1; i++) {
+        GetGraph()->RunPass<MonitorAnalysis>();
+        EXPECT_FALSE(GetGraph()->IsAnalysisValid<MonitorAnalysis>());
+    }
 }
 
 /*
