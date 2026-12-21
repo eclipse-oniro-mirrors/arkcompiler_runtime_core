@@ -28,7 +28,7 @@ type Union1 = B | string
 function main(): int {
     let a: Union1 = new B()
     let b: A = new A()
-    if (a === b) {
+    if ((a as Object) === (b as Object)) {
         return -1
     }
     return 0

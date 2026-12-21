@@ -195,20 +195,20 @@ class TestHandler1 implements reflect.InvocationHandler {
     }
     //check that proxy === p and method.equals(i1fldGetter)
     get(proxy: reflect.Proxy, method: reflect.InstanceMethod): Any {
-        arktest.assertTrue(proxy === proxyClass1 || proxy === proxy1)
+        arktest.assertTrue((proxy as Object) === (proxyClass1 as Object) || (proxy as Object) === (proxy1 as Object))
         arktest.assertTrue(method.equals(i1fldGetter!))
         return method.invoke(this.instance)
     }
     //check that proxy === p and method.equals(i1fldSetter) and value === v
     set(proxy: reflect.Proxy, method: reflect.InstanceMethod, value: Any): void{
-        arktest.assertTrue(proxy === proxyClass1 || proxy === proxy1)
+        arktest.assertTrue((proxy as Object) === (proxyClass1 as Object) || (proxy as Object) === (proxy1 as Object))
         arktest.assertTrue(method.equals(i1fldSetter!))
         arktest.assertEQ(value, 1)
         method.invoke(this.instance, [value])
     }
     //check that proxy === p and method.equals(i1foo) and args.length === 0
     invoke(proxy: reflect.Proxy, method: reflect.InstanceMethod, args: FixedArray<Any>): Any {
-        arktest.assertTrue(proxy === proxyClass1 || proxy === proxy1)
+        arktest.assertTrue((proxy as Object) === (proxyClass1 as Object) || (proxy as Object) === (proxy1 as Object))
         arktest.assertTrue(method.equals(i1foo!))
         arktest.assertEQ(args.length, 0)
         return true
@@ -228,7 +228,7 @@ class TestHandler2 implements reflect.InvocationHandler {
     }
     //check proxy === p and method.equals(i1goo) and args.length === 1 and args[0] === 1
     invoke(proxy: reflect.Proxy, method: reflect.InstanceMethod, args: FixedArray<Any>): Any {
-        arktest.assertTrue(proxy === proxyClass2 || proxy === proxy2)
+        arktest.assertTrue((proxy as Object) === (proxyClass2 as Object) || (proxy as Object) === (proxy2 as Object))
         arktest.assertTrue(method.equals(i1goo!))
         arktest.assertEQ(args.length, 1)
         arktest.assertEQ(args[0], 1)
@@ -244,7 +244,7 @@ class TestHandler3 implements reflect.InvocationHandler {
     }
     //check proxy === p and args.length === 0
     invoke(proxy: reflect.Proxy, method: reflect.InstanceMethod, args: FixedArray<Any>): Any {
-        arktest.assertTrue(proxy === proxyClass3 || proxy === proxy3)
+        arktest.assertTrue((proxy as Object) === (proxyClass3 as Object) || (proxy as Object) === (proxy3 as Object))
         arktest.assertEQ(args.length, 0)
         return true
     }
@@ -263,7 +263,7 @@ class TestHandler4 implements reflect.InvocationHandler {
     }
     //check proxy === p1 and args.length === 0
     invoke(proxy: reflect.Proxy, method: reflect.InstanceMethod, args: FixedArray<Any>): Any {
-        arktest.assertTrue(proxy === proxyClass4 || proxy === proxy4)
+        arktest.assertTrue((proxy as Object) === (proxyClass4 as Object) || (proxy as Object) === (proxy4 as Object))
         arktest.assertEQ(args.length, 0)
         return method.invoke(this.instance, args)
     }
@@ -282,7 +282,7 @@ class TestHandler5 implements reflect.InvocationHandler {
     }
     //check proxy === p1 and args.length === 0
     invoke(proxy: reflect.Proxy, method: reflect.InstanceMethod, args: FixedArray<Any>): Any {
-        arktest.assertTrue(proxy === proxyClass5 || proxy === proxy5)
+        arktest.assertTrue((proxy as Object) === (proxyClass5 as Object) || (proxy as Object) === (proxy5 as Object))
         arktest.assertEQ(args.length, 0)
         return method.invoke(this.instance, args)
     }
@@ -301,7 +301,7 @@ class TestHandler6 implements reflect.InvocationHandler {
     }
     //check proxy === p2 and method.equals(i2foo) and args.length === 0
     invoke(proxy: reflect.Proxy, method: reflect.InstanceMethod, args: FixedArray<Any>): Any {
-        arktest.assertTrue(proxy === proxyClass6 || proxy === proxy6)
+        arktest.assertTrue((proxy as Object) === (proxyClass6 as Object) || (proxy as Object) === (proxy6 as Object))
         arktest.assertTrue(method.equals(i2foo!))
         arktest.assertEQ(args.length, 0)
         return method.invoke(this.instance, args)
@@ -321,7 +321,7 @@ class TestHandler7 implements reflect.InvocationHandler {
     }
     //check proxy === p2 and method.equals(i2bar) and args.length === 0
     invoke(proxy: reflect.Proxy, method: reflect.InstanceMethod, args: FixedArray<Any>): Any {
-        arktest.assertTrue(proxy === proxyClass7 || proxy === proxy7)
+        arktest.assertTrue((proxy as Object) === (proxyClass7 as Object) || (proxy as Object) === (proxy7 as Object))
         arktest.assertTrue(method.equals(i2bar!))
         arktest.assertEQ(args.length, 0)
         return method.invoke(this.instance, args)

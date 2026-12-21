@@ -31,7 +31,7 @@ function check(b : boolean): int {
 function main(): int {
     let test = new Test();
     let result: int = 0;
-    result += check(test.n === 42);
+    result += check(test.n === 42.0);
     test.n = undefined;
     result += check(test.n === undefined);
     return result;

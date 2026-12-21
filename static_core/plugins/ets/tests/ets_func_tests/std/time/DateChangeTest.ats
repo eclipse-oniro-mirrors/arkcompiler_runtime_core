@@ -157,7 +157,7 @@ function testDateChangeDay(): int {
     }
     date.setDate(newDay);
 
-    if (date.getDate() == newDay) {
+    if (date.getDate() == newDay.toInt()) {
         return 0;
     }
     return 1;
@@ -190,7 +190,7 @@ function testDateChangeHour(): int {
     }
     date.setHours(newHour);
 
-    if (date.getHours() == newHour) {
+    if (date.getHours() == newHour.toInt()) {
         return 0;
     }
     return 1;
@@ -218,7 +218,7 @@ function testDateChangeMinutes(): int {
     }
     date.setMinutes(newMinutes);
 
-    if (date.getMinutes() == newMinutes) {
+    if (date.getMinutes() == newMinutes.toInt()) {
         return 0;
     }
     return 1;

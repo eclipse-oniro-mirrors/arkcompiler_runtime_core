@@ -413,7 +413,7 @@ function testRemoveMessagesZeroNotAffectDefaultWhatMessage() {
             return;
         }
 
-        if (msg.getWhat() == MessageType.EMPTY) {
+        if (msg.getWhat() == MessageType.EMPTY.valueOf()) {
             whatZeroExecuted++;
         } else {
             defaultWhatExecuted++;
