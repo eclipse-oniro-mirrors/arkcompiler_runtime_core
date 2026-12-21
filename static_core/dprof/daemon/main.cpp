@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2021-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -22,6 +22,7 @@
 #include "libarkbase/utils/pandargs.h"
 #include "libarkbase/utils/span.h"
 
+#include <atomic>
 #include <csignal>
 #include <queue>
 #include <sys/socket.h>
@@ -121,9 +122,13 @@ public:
 
     void Stop()
     {
-        os::memory::LockHolder lock(queueLock_);
-        done_ = true;
-        cond_.Signal();
+        {
+            os::memory::LockHolder lock(queueLock_);
+            done_ = true;
+            cond_.Signal();
+        }
+        // Join outside of the lock: the worker must re-acquire queueLock_ to return from
+        // cond_.Wait, so joining while holding the lock would deadlock.
         thread_.join();
     }
 
@@ -159,7 +164,7 @@ private:
     os::memory::Mutex queueLock_;
     std::queue<os::unique_fd::UniqueFd> queue_;
     os::memory::ConditionVariable cond_ GUARDED_BY(queueLock_);
-    bool done_ = false;
+    std::atomic<bool> done_ = false;
 };
 
 class ArgsParser {
