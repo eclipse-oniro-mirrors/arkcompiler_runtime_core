@@ -127,6 +127,10 @@ EtsString *ConvertStringCase(VMHandle<coretypes::String> &strHandle, const icu::
 {
     LanguageContext ctx = Runtime::GetCurrent()->GetLanguageContext(panda_file::SourceLang::ETS);
     auto flatStringInfo = coretypes::FlatStringInfo::FlattenAllString(strHandle, ctx);
+    if (UNLIKELY(flatStringInfo.GetString() == nullptr)) {
+        // OOM is already pending, propagate it to the caller
+        return nullptr;
+    }
     if (flatStringInfo.IsUtf8() && LocaleAllowsFastLatinConversion(locale)) {
         return fastCnvt(flatStringInfo.GetDataUtf8(), flatStringInfo.GetLength());
     }
