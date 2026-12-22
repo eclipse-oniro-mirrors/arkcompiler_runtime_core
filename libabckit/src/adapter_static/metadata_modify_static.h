@@ -38,6 +38,8 @@ AbckitArktsFunction *ModuleImportClassMethodStatic(AbckitArktsModule *externalMo
 
 AbckitString *CreateStringStatic(AbckitFile *file, const char *value, size_t len);
 
+// A collision detected before mutation allows retry. After a partial rename, discard the file.
+// Subsequent module renames and writes fail with ABCKIT_STATUS_WRONG_STATE.
 bool ModuleSetNameStatic(AbckitCoreModule *m, const char *newName);
 bool ModuleFieldSetNameStatic(AbckitCoreModuleField *field, const char *newName);
 

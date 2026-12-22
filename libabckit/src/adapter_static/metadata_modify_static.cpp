@@ -102,18 +102,7 @@ AbckitArktsModule *FileAddExternalModuleArktsV2Static(AbckitFile *file, const ch
         prog->recordTable.emplace(recordName, std::move(record));
     }
 
-    prog->strings.insert(moduleName);
-    auto &strings = file->strings;
-    if (strings.find(moduleName) != strings.end()) {
-        coreModule->moduleName = strings.at(moduleName).get();
-    } else {
-        auto s = std::make_unique<AbckitString>();
-        s->file = file;
-        s->impl = moduleName;
-        strings.insert({moduleName, std::move(s)});
-        coreModule->moduleName = strings[moduleName].get();
-    }
-
+    coreModule->moduleName = CreateStringStatic(file, moduleName, strlen(moduleName));
     coreModule->isExternal = true;
     file->externalModules[moduleName] = std::move(coreModule);
     return file->externalModules[moduleName]->GetArkTSImpl();
@@ -294,24 +283,29 @@ AbckitString *CreateStringStatic(AbckitFile *file, const char *value, size_t len
     auto *prog = file->GetStaticProgram();
     const auto &[progValueIter, _] = prog->strings.insert(std::string(value, len));
     const auto &progValue = *progValueIter;
-    auto &strings = file->strings;
-
-    if (strings.find(progValue) != strings.end()) {
-        return strings.at(progValue).get();
+    auto [it, inserted] = file->strings.try_emplace(progValue);
+    if (inserted) {
+        it->second = std::make_unique<AbckitString>();
+        it->second->file = file;
+        // WriteAbcStatic rebuilds the program string set. The file's interned key survives every write.
+        it->second->impl = it->first;
     }
-
-    auto s = std::make_unique<AbckitString>();
-    s->file = file;
-    s->impl = progValue;
-    auto result = strings.emplace(progValue, std::move(s));
-    return result.first->second.get();
+    return it->second.get();
 }
 
 bool ModuleSetNameStatic(AbckitCoreModule *m, const char *newName)
 {
     LIBABCKIT_LOG_FUNC;
 
+    if (m->file->moduleRenameFailed) {
+        statuses::SetLastError(ABCKIT_STATUS_WRONG_STATE);
+        return false;
+    }
+    const auto *oldName = m->moduleName;
     if (!ModifyNameHelper::ModuleRefreshName(m, newName)) {
+        // Preflight failures leave the file usable. A later failure requires reopening the original file.
+        m->file->moduleRenameFailed = m->moduleName != oldName;
+        statuses::SetLastError(ABCKIT_STATUS_INTERNAL_ERROR);
         return false;
     }
     if (g_enableInstModifierOptimization) {

@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 #include "modify_name_helper.h"
+#include "abckit_static.h"
 
 #include <iostream>
 #include <algorithm>
@@ -237,6 +238,10 @@ bool ProgramUpdateFunctionTableKey(ark::pandasm::Program *prog, const std::strin
         return false;
     }
 
+    if (oldKeyName != newKeyName && functionTable->count(newKeyName) != 0) {
+        LIBABCKIT_LOG(ERROR) << "duplicate function name:" << newKeyName << std::endl;
+        return false;
+    }
     auto entry = functionTable->extract(oldKeyName);
     entry.key() = newKeyName;
     functionTable->insert(std::move(entry));
@@ -1000,6 +1005,17 @@ bool libabckit::ModifyNameHelper::ModuleRefreshName(AbckitCoreModule *m, const s
     LIBABCKIT_LOG(DEBUG) << "old module record name:" << oldRecordName << std::endl;
     LIBABCKIT_LOG(DEBUG) << "new module record name:" << newRecordName << std::endl;
 
+    // Check rebased literal keys before modifying ETSGLOBAL or any of its children.
+    const auto &records = m->file->GetStaticProgram()->recordTable;
+    for (auto *literal : GetOwnedObjectLiteralsStatic(m)) {
+        const auto &oldName = GetStaticImplRecord(literal)->name;
+        const auto target = newName + "." + std::get<1>(ClassGetNames(oldName));
+        if (oldName != target && records.count(target) != 0) {
+            LIBABCKIT_LOG(ERROR) << "duplicate object literal record: " << target << std::endl;
+            return false;
+        }
+    }
+
     // update prog record name
     if (!ProgramUpdateRecordTableKey(m->file->GetStaticProgram(), oldRecordName, newRecordName)) {
         LIBABCKIT_LOG(ERROR) << "Failed to update module program record" << std::endl;
@@ -1033,15 +1049,9 @@ bool libabckit::ModifyNameHelper::ModuleRefreshName(AbckitCoreModule *m, const s
         RefreshNamespaceExportedElementsRecursive(ns.get(), oldModuleName, newName);
     }
 
-    ModuleRefreshNamespaces(m);
-    ModuleRefreshEnums(m);
-    ModuleRefreshInterfaces(m);
-    ModuleRefreshClasses(m);
-    ModuleRefreshOwnedObjectLiterals(m);
-    ModuleRefreshFunctions(m);
-    ModuleRefreshAnnotationInterfaces(m);
-
-    return true;
+    return ModuleRefreshNamespaces(m) && ModuleRefreshEnums(m) && ModuleRefreshInterfaces(m) &&
+           ModuleRefreshClasses(m) && ModuleRefreshOwnedObjectLiterals(m) && ModuleRefreshFunctions(m) &&
+           ModuleRefreshAnnotationInterfaces(m);
 }
 
 bool libabckit::ModifyNameHelper::NamespaceRefreshName(AbckitCoreNamespace *ns, const std::string &newName)
@@ -1081,7 +1091,9 @@ bool libabckit::ModifyNameHelper::NamespaceRefreshName(AbckitCoreNamespace *ns, 
     }
 
     // Recursively refresh the annotation elements of the child namespaces
-    NamespaceRefreshNamespaces(ns);
+    if (!NamespaceRefreshNamespaces(ns)) {
+        return false;
+    }
 
     // Refresh the annotation elements of the classes and enums directly included in the current namespace
     if (!NamespaceRefreshAnnotationElements(ns)) {
@@ -1089,14 +1101,9 @@ bool libabckit::ModifyNameHelper::NamespaceRefreshName(AbckitCoreNamespace *ns, 
     }
 
     // Refresh the names of the other child elements
-    NamespaceRefreshEnums(ns);
-    NamespaceRefreshInterfaces(ns);
-    NamespaceRefreshClasses(ns);
-    NamespaceRefreshOwnedObjectLiterals(ns, oldFullName);
-    NamespaceRefreshFunctions(ns);
-    NamespaceRefreshAnnotationInterfaces(ns);
-
-    return true;
+    return NamespaceRefreshEnums(ns) && NamespaceRefreshInterfaces(ns) && NamespaceRefreshClasses(ns) &&
+           NamespaceRefreshOwnedObjectLiterals(ns, oldFullName) && NamespaceRefreshFunctions(ns) &&
+           NamespaceRefreshAnnotationInterfaces(ns);
 }
 
 bool libabckit::ModifyNameHelper::ApplyBatchFunctionRenameAnnotations(
@@ -1234,7 +1241,9 @@ bool libabckit::ModifyNameHelper::ClassRefreshName(AbckitCoreClass *klass, const
         return false;
     }
 
-    ClassRefreshMethods(klass);
+    if (!ClassRefreshMethods(klass)) {
+        return false;
+    }
 
     // Update FunctionOverload annotation elements in the class record
     // Method names have changed, so FunctionOverload annotations need to be updated
@@ -1245,12 +1254,8 @@ bool libabckit::ModifyNameHelper::ClassRefreshName(AbckitCoreClass *klass, const
         RefreshFunctionOverloadAnnotationElements(classRecord, oldClassPrefix, newClassPrefix);
     }
 
-    ClassRefreshObjectLiteral(klass);
-    ClassRefreshSubClasses(klass);
-    RefreshPartial(klass);
-    RefreshArray(klass);
-
-    return true;
+    return ClassRefreshObjectLiteral(klass) && ClassRefreshSubClasses(klass) && RefreshPartial(klass) &&
+           RefreshArray(klass);
 }
 
 bool libabckit::ModifyNameHelper::EnumRefreshName(AbckitCoreEnum *enm, const std::string &newName)
@@ -1282,12 +1287,7 @@ bool libabckit::ModifyNameHelper::EnumRefreshName(AbckitCoreEnum *enm, const std
         return false;
     }
 
-    EnumRefreshMethods(enm);
-    EnumRefreshFieldsType(enm);
-    RefreshPartial(enm);
-    RefreshArray(enm);
-
-    return true;
+    return EnumRefreshMethods(enm) && EnumRefreshFieldsType(enm) && RefreshPartial(enm) && RefreshArray(enm);
 }
 
 bool libabckit::ModifyNameHelper::AnnotationRefreshName(AbckitCoreAnnotation *anno, const std::string &newName)
@@ -1337,16 +1337,12 @@ bool libabckit::ModifyNameHelper::InterfaceRefreshName(AbckitCoreInterface *ifac
         return false;
     }
 
-    InterfaceRefreshObjectLiteral(iface);
-    // refresh partial first, to get the updated partial name when InterfaceRefreshClasses is called
-    RefreshPartial(iface);
-    InterfaceRefreshClasses(iface);
-    InterfaceRefreshSubInterfaces(iface);
-    InterfaceRefreshMethods(iface);
-    RefreshPartial(iface);
-    RefreshArray(iface);
-
-    return true;
+    // Refresh partials first so InterfaceRefreshClasses sees the updated names.
+    if (!InterfaceRefreshObjectLiteral(iface) || !RefreshPartial(iface)) {
+        return false;
+    }
+    return InterfaceRefreshClasses(iface) && InterfaceRefreshSubInterfaces(iface) && InterfaceRefreshMethods(iface) &&
+           RefreshPartial(iface) && RefreshArray(iface);
 }
 
 bool libabckit::ModifyNameHelper::AnnotationInterfaceRefreshName(AbckitCoreAnnotationInterface *ai,
@@ -1508,22 +1504,18 @@ bool libabckit::ModifyNameHelper::ModuleRefreshAnnotationInterfaces(AbckitCoreMo
 bool libabckit::ModifyNameHelper::ModuleRefreshOwnedObjectLiterals(AbckitCoreModule *m)
 {
     LIBABCKIT_LOG_FUNC;
-    if (m == nullptr || m->file == nullptr) {
-        return true;
-    }
-
-    const auto shouldRefresh = [m](const AbckitCoreClass *ol) { return ol != nullptr && ol->owningModule == m; };
-    const auto doRefresh = &ModifyNameHelper::ObjectLiteralRefreshName;
-    constexpr const char *logTag = "ModuleRefreshOwnedObjectLiterals";
-
-    for (const auto &[_, extMod] : m->file->externalModules) {
-        WalkOwnedObjectLiteralsOnHosts(extMod.get(), shouldRefresh, doRefresh, logTag);
-    }
-    for (const auto &[_, mod] : m->file->localModules) {
-        if (mod.get() == m) {
+    for (auto *literal : GetOwnedObjectLiteralsStatic(m)) {
+        // The simple name already encodes the host. Passing isObjectLiteral=true with an empty
+        // host name would discard that encoding. Only replace the defining module here.
+        const auto *record = GetStaticImplRecord(literal);
+        if (record->name == NameUtil::GetFullName(literal)) {
             continue;
         }
-        WalkOwnedObjectLiteralsOnHosts(mod.get(), shouldRefresh, doRefresh, logTag);
+        if (!ObjectRefreshName(literal, "") || !ObjectRefreshTypeUsersName(literal, record->name) ||
+            !ClassRefreshMethods(literal)) {
+            LIBABCKIT_LOG(ERROR) << "Failed to refresh object literal " << record->name << std::endl;
+            return false;
+        }
     }
     return true;
 }
@@ -1767,7 +1759,9 @@ bool libabckit::ModifyNameHelper::ClassRefreshObjectLiteral(AbckitCoreClass *kla
             }
         }
 
-        ObjectLiteralRefreshName(objectLiteral.get(), baseName);
+        if (!ObjectLiteralRefreshName(objectLiteral.get(), baseName)) {
+            return false;
+        }
     }
     return true;
 }
@@ -1853,7 +1847,9 @@ bool libabckit::ModifyNameHelper::InterfaceRefreshObjectLiteral(AbckitCoreInterf
     for (const auto &objectLiteral : iface->objectLiterals) {
         const auto &record = GetStaticImplRecord(objectLiteral.get());
         record->metadata->SetAttributeValues(std::string(ETS_IMPLEMENTS), {baseName});
-        ObjectLiteralRefreshName(objectLiteral.get(), baseName);
+        if (!ObjectLiteralRefreshName(objectLiteral.get(), baseName)) {
+            return false;
+        }
     }
     return true;
 }
@@ -1945,13 +1941,8 @@ bool libabckit::ModifyNameHelper::RefreshPartial(
 {
     LIBABCKIT_LOG_FUNC;
 
-    std::visit(
-        [](auto &&base) {
-            auto baseName = GetStaticImplRecord(base)->name;
-            PartialRefreshName(base->partial.get(), baseName);
-        },
-        object);
-    return true;
+    return std::visit(
+        [](auto &&base) { return PartialRefreshName(base->partial.get(), GetStaticImplRecord(base)->name); }, object);
 }
 
 bool libabckit::ModifyNameHelper::RefreshArray(
@@ -1959,13 +1950,9 @@ bool libabckit::ModifyNameHelper::RefreshArray(
 {
     LIBABCKIT_LOG_FUNC;
 
-    std::visit(
-        [](auto &&base) {
-            auto baseName = NameUtil::GetName(base) + ARRAY_SUFFIX;
-            ArrayRefreshName(base->array.get(), baseName);
-        },
+    return std::visit(
+        [](auto &&base) { return ArrayRefreshName(base->array.get(), NameUtil::GetName(base) + ARRAY_SUFFIX); },
         object);
-    return true;
 }
 
 bool libabckit::ModifyNameHelper::ArrayRefreshName(AbckitCoreClass *array, const std::string &newName)
@@ -1998,8 +1985,7 @@ bool libabckit::ModifyNameHelper::ObjectLiteralRefreshName(AbckitCoreClass *obje
         return false;
     }
 
-    ClassRefreshMethods(objectLiteral);
-    return true;
+    return ClassRefreshMethods(objectLiteral);
 }
 
 bool libabckit::ModifyNameHelper::PartialRefreshName(AbckitCoreClass *partial, const std::string &newName)
@@ -2017,10 +2003,7 @@ bool libabckit::ModifyNameHelper::PartialRefreshName(AbckitCoreClass *partial, c
         return false;
     }
 
-    ClassRefreshMethods(partial);
-    ClassRefreshObjectLiteral(partial);
-    ClassRefreshSubClasses(partial);
-    return true;
+    return ClassRefreshMethods(partial) && ClassRefreshObjectLiteral(partial) && ClassRefreshSubClasses(partial);
 }
 
 bool libabckit::ModifyNameHelper::ClassFieldRefreshAnnotations(AbckitCoreClassField *classField,
@@ -2146,11 +2129,15 @@ bool libabckit::ModifyNameHelper::ObjectRefreshTypeUsersName(
                     libabckit::CreateStringStatic(coreObject->owningModule->file, newName.data(), newName.length());
 
                 for (auto function : typeUser->functionUsers) {
-                    FunctionRefreshName(function);
+                    if (!FunctionRefreshName(function)) {
+                        return false;
+                    }
                 }
 
                 for (const auto fieldTypeUser : typeUser->fieldTypeUsers) {
-                    FieldRefreshTypeName(fieldTypeUser);
+                    if (!FieldRefreshTypeName(fieldTypeUser)) {
+                        return false;
+                    }
                 }
             }
             return true;

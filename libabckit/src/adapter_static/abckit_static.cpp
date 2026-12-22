@@ -79,6 +79,8 @@ struct Container {
     std::vector<std::unique_ptr<AbckitCoreEnum>> enums;
     std::vector<std::unique_ptr<AbckitCoreFunction>> functions;
     std::vector<std::unique_ptr<AbckitCoreClass>> objectLiterals;
+    // Non-owning index built once at load time. A host can live in another module or be absent.
+    std::unordered_map<AbckitCoreModule *, std::vector<AbckitCoreClass *>> literalsByModule;
     std::vector<std::unique_ptr<AbckitCoreAnnotationInterface>> annotationInterfaces;
     std::vector<std::unique_ptr<AbckitCoreClass>> partials;
     std::unordered_map<std::string, AbckitCoreClass *> nameToPartials;
@@ -1361,6 +1363,54 @@ static void CollectPartial(AbckitFile *file, const std::string &moduleName, cons
     container->partials.emplace_back(std::move(partial));
 }
 
+const std::vector<AbckitCoreClass *> &GetOwnedObjectLiteralsStatic(AbckitCoreModule *module)
+{
+    static const std::vector<AbckitCoreClass *> EMPTY;
+    if (module == nullptr || module->file == nullptr) {
+        return EMPTY;
+    }
+    const auto *container = static_cast<const Container *>(module->file->data);
+    if (container == nullptr) {
+        return EMPTY;
+    }
+    const auto it = container->literalsByModule.find(module);
+    return it == container->literalsByModule.end() ? EMPTY : it->second;
+}
+
+AbckitCoreClass *FindObjectLiteralStatic(const AbckitFile *file, const std::string &name)
+{
+    if (file == nullptr || file->data == nullptr) {
+        return nullptr;
+    }
+    const auto *container = static_cast<const Container *>(file->data);
+    const auto it = container->nameToObjectLiteral.find(name);
+    return it == container->nameToObjectLiteral.end() ? nullptr : it->second;
+}
+
+void RefreshObjectLiteralNamesStatic(AbckitFile *file)
+{
+    if (file == nullptr || file->data == nullptr) {
+        return;
+    }
+    auto *container = static_cast<Container *>(file->data);
+    // Instructions still use the old keys until the end of the (possibly deferred) modifier pass.
+    auto &index = container->nameToObjectLiteral;
+    std::vector<decltype(container->nameToObjectLiteral)::node_type> renamed;
+    for (auto it = index.begin(); it != index.end();) {
+        const auto &name = GetStaticImplRecord(it->second)->name;
+        if (it->first == name) {
+            ++it;
+            continue;
+        }
+        auto node = index.extract(it++);
+        node.key() = name;
+        renamed.push_back(std::move(node));
+    }
+    for (auto &node : renamed) {
+        index.insert(std::move(node));
+    }
+}
+
 static void CollectObjectLiteral(AbckitFile *file, const std::string &moduleName, const std::string &className,
                                  const std::string &recordName, ark::pandasm::Record &record)
 {
@@ -1369,6 +1419,7 @@ static void CollectObjectLiteral(AbckitFile *file, const std::string &moduleName
     auto objectLiteral =
         CreateInstance<AbckitCoreClass, AbckitArktsClass>(container->nameToModule, moduleName, className, record);
     container->nameToObjectLiteral.emplace(recordName, objectLiteral.get());
+    container->literalsByModule[objectLiteral->owningModule].push_back(objectLiteral.get());
     file->nameToClass.emplace(recordName, objectLiteral.get());
     container->objectLiterals.emplace_back(std::move(objectLiteral));
 }
@@ -1449,11 +1500,13 @@ static void CollectAllInstances(AbckitFile *file, pandasm::Program *prog)
 
 static void CollectAllStrings(pandasm::Program *prog, AbckitFile *file)
 {
-    for (auto &sImpl : prog->strings) {
-        auto s = std::make_unique<AbckitString>();
-        s->file = file;
-        s->impl = sImpl;
-        file->strings.insert({sImpl, std::move(s)});
+    for (const auto &value : prog->strings) {
+        auto [it, inserted] = file->strings.try_emplace(value);
+        if (inserted) {
+            it->second = std::make_unique<AbckitString>();
+            it->second->file = file;
+            it->second->impl = it->first;
+        }
     }
 }
 
@@ -1608,6 +1661,10 @@ void WriteAbcStatic(AbckitFile *file, const char *path, size_t len)
     auto spath = std::string(path, len);
     LIBABCKIT_LOG(DEBUG) << spath << '\n';
 
+    if (file->moduleRenameFailed) {
+        statuses::SetLastError(ABCKIT_STATUS_WRONG_STATE);
+        return;
+    }
     if (file->needRefreshInsts) {
         InstModifier modifier(file);
         modifier.Modify();

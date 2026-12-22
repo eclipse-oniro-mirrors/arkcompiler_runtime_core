@@ -14,6 +14,7 @@
  */
 
 #include "inst_modifier.h"
+#include "abckit_static.h"
 
 #include "libabckit/src/logger.h"
 #include "metadata_inspect_static.h"
@@ -194,52 +195,46 @@ std::string GetClassRecordName(std::variant<AbckitCoreClass *, AbckitCoreInterfa
         instance);
 }
 
-std::string GetArrayTypeNewName(AbckitFile *file, const std::string &oldName)
+size_t GetElementNameLength(const std::string &name)
 {
-    std::string nameWithoutSuffix = oldName.substr(0, oldName.size() - 2);
-
-    const auto prog = file->GetStaticProgram();
-    auto recordEntry = prog->recordTable.find(nameWithoutSuffix);
-    if (recordEntry != prog->recordTable.end()) {
-        return recordEntry->second.name + ARRAY_SUFFIX;
+    size_t end = name.size();
+    while (end >= ARRAY_SUFFIX_LEN && name.compare(end - ARRAY_SUFFIX_LEN, ARRAY_SUFFIX_LEN, ARRAY_SUFFIX) == 0) {
+        end -= ARRAY_SUFFIX_LEN;
     }
+    return end;
+}
 
-    auto it = file->nameToClass.find(nameWithoutSuffix);
-    if (it == file->nameToClass.end()) {
-        return oldName;
+// AssignObjectLiteral detaches implicit classes from nameToClass. Resolve their old instruction
+// names through the literal index, including array elements and union components.
+std::string GetReferencedTypeName(AbckitFile *file, const std::string &name)
+{
+    const auto end = GetElementNameLength(name);
+    const auto base = name.substr(0, end);
+    const auto suffix = name.substr(end);
+    if (auto *literal = libabckit::FindObjectLiteralStatic(file, base); literal != nullptr) {
+        return GetClassRecordName(literal) + suffix;
     }
-    return GetClassRecordName(it->second) + ARRAY_SUFFIX;
+    if (end != name.size()) {
+        const auto &records = file->GetStaticProgram()->recordTable;
+        if (auto it = records.find(base); it != records.end()) {
+            return it->second.name + suffix;
+        }
+    }
+    const auto it = file->nameToClass.find(base);
+    return it == file->nameToClass.end() ? name : GetClassRecordName(it->second) + suffix;
 }
 
 std::string GetUnionTypeNewName(AbckitFile *file, const std::string &oldName)
 {
-    const bool isArr = IsArray(oldName);
-    std::string body = oldName;
-    if (isArr) {
-        body = body.substr(0, body.size() - ARRAY_SUFFIX_LEN);
-    }
-    std::vector<std::string> types = ParseUnionTypes(body);
+    const auto end = GetElementNameLength(oldName);
+    auto types = ParseUnionTypes(oldName.substr(0, end));
     if (types.empty()) {
         return oldName;
     }
     for (auto &type : types) {
-        auto compIt = file->nameToClass.find(type);
-        if (compIt != file->nameToClass.end()) {
-            type = GetClassRecordName(compIt->second);
-        }
+        type = GetReferencedTypeName(file, type);
     }
-    std::string newName = JoinUnionTypes(types);
-    if (isArr) {
-        newName += ARRAY_SUFFIX;
-    }
-
-    auto it = file->nameToClass.find(oldName);
-    if (it != file->nameToClass.end()) {
-        if (auto *record = GetClassRecord(it->second); record != nullptr) {
-            record->name = newName;
-        }
-    }
-    return newName;
+    return JoinUnionTypes(types) + oldName.substr(end);
 }
 }  // namespace
 
@@ -457,7 +452,7 @@ void libabckit::InstModifier::ModifyInstClass(ark::pandasm::Ins &ins) const
     }
 
     if (IsArray(oldName)) {
-        const std::string newName = GetArrayTypeNewName(this->file_, oldName);
+        const std::string newName = GetReferencedTypeName(this->file_, oldName);
         if (newName.empty() || newName == oldName) {
             return;
         }
@@ -471,6 +466,10 @@ void libabckit::InstModifier::ModifyInstClass(ark::pandasm::Ins &ins) const
     // Simple class / interface / enum names.
     const auto it = this->file_->nameToClass.find(oldName);
     if (it == this->file_->nameToClass.end()) {
+        if (auto *literal = FindObjectLiteralStatic(file_, oldName); literal != nullptr) {
+            ins.SetID(0, GetClassRecordName(literal));
+            return;
+        }
         // ETSGLOBAL module remapping fallback (only valid for simple names).
         auto lastDotPos = oldName.rfind('.');
         if (lastDotPos == std::string::npos) {
@@ -565,57 +564,40 @@ void libabckit::InstModifier::RefreshClasses()
     struct Update {
         std::string oldKey;
         std::string newKey;
-        bool isUnion;
-        bool isArray;
     };
     std::vector<Update> updates;
 
     for (const auto &[name, value] : this->file_->nameToClass) {
-        // Skip partial and objectLiteral types
-        if (name.find("%%partial-") != std::string::npos || name.find("$ObjectLiteral") != std::string::npos) {
+        const bool isUnion = IsUnion(name);
+        const bool isArray = IsArray(name);
+        // Composite records still need reindexing when an element is an implicit class.
+        if (!isUnion && !isArray &&
+            (name.find("%%partial-") != std::string::npos || name.find("$ObjectLiteral") != std::string::npos)) {
             continue;
         }
 
         std::string newName;
-        bool isUnion = IsUnion(name);
-        bool isArray = IsArray(name);
-
         if (isUnion) {
-            const auto prog = this->file_->GetStaticProgram();
-            auto entry = prog->recordTable.find(name);
-            if (entry != prog->recordTable.end()) {
-                newName = entry->second.name;
+            // Union wrappers can share a short name. Use the exact key moved by ModifyInstClass.
+            if (file_->GetStaticProgram()->recordTable.count(name) == 0) {
+                newName = GetUnionTypeNewName(file_, name);
             }
         } else if (isArray) {
-            newName = GetArrayTypeNewName(this->file_, name);
-        } else {
-            const auto record = GetClassRecord(value);
-            if (record != nullptr) {
-                newName = record->name;
-            }
+            newName = GetReferencedTypeName(file_, name);
+        } else if (const auto *record = GetClassRecord(value); record != nullptr) {
+            newName = record->name;
         }
 
         if (!newName.empty() && newName != name) {
-            updates.push_back({name, newName, isUnion, isArray});
+            updates.push_back({name, newName});
         }
     }
 
     for (const auto &update : updates) {
-        // Update nameToClass
         auto node = this->file_->nameToClass.extract(update.oldKey);
         if (!node.empty()) {
             node.key() = update.newKey;
             this->file_->nameToClass.insert(std::move(node));
-        }
-
-        // Update recordTable for Union types (Array types are already updated by modify_name_helper)
-        if (update.isUnion) {
-            const auto prog = this->file_->GetStaticProgram();
-            auto entry = prog->recordTable.extract(update.oldKey);
-            if (!entry.empty()) {
-                entry.key() = update.newKey;
-                prog->recordTable.insert(std::move(entry));
-            }
         }
     }
 }
@@ -637,4 +619,5 @@ void libabckit::InstModifier::Modify()
 
     this->RefreshFields();
     this->RefreshClasses();
+    RefreshObjectLiteralNamesStatic(file_);
 }

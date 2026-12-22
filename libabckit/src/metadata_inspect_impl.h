@@ -1176,6 +1176,9 @@ struct AbckitFile {
      */
     bool needRefreshInsts = false;
 
+    // A failed static module rename may have updated only part of the program. Reopen before writing.
+    bool moduleRenameFailed = false;
+
     /**
      * Pending (oldKey, newKey) function renames; applied in batch in WriteAbcStatic to reduce
      * per-function annotation refresh calls (async, lambda, FunctionOverload).

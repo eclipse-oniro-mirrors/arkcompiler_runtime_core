@@ -13,6 +13,11 @@
  * limitations under the License.
  */
 
+#include <algorithm>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <vector>
 #include <gtest/gtest.h>
 
 #include "libabckit/c/abckit.h"
@@ -20,6 +25,8 @@
 #include "libabckit/cpp/abckit_cpp.h"
 #include "libabckit/src/metadata_inspect_impl.h"
 #include "libabckit/src/adapter_static/modify_name_helper.h"
+#include "static_core/assembler/assembly-program.h"
+#include "assembler/ins_create_api.h"
 #include "tests/helpers/helpers.h"
 #include "tests/helpers/helpers_runtime.h"
 
@@ -178,6 +185,202 @@ TEST_F(LibAbcKitArkTSModifyApiModulesTest, ModuleAddFunctionStatic)
     ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
     ASSERT_EQ(helpers::ExecuteStaticAbc(OUTPUT_PATH, "modules_static_modify", "main"), "15\nPartial  undefined\n");
 }
+
+using StaticFile = std::unique_ptr<AbckitFile, decltype(g_impl->closeFile)>;
+static constexpr auto LITERAL_INPUT = ABCKIT_ABC_DIR "ut/extensions/arkts/modify_api/modules/literal_modified.abc";
+static const std::string LITERAL_SUFFIX = ".modules_static_modify$%%partial-Issue$ObjectLiteral";
+
+static bool IsInitObject(const ark::pandasm::Ins &insn)
+{
+    using ark::pandasm::Opcode;
+    return insn.opcode == Opcode::INITOBJ_SHORT || insn.opcode == Opcode::INITOBJ ||
+           insn.opcode == Opcode::INITOBJ_RANGE;
+}
+
+static void PrepareUnhostedLiteral()
+{
+    StaticFile file(g_impl->openAbc(INPUT_PATH, strlen(INPUT_PATH)), g_impl->closeFile);
+    ASSERT_NE(file, nullptr);
+    auto *program = file->GetStaticProgram();
+    const auto name = "modules_static_modify" + LITERAL_SUFFIX;
+    auto record = program->recordTable.find(name);
+    ASSERT_NE(record, program->recordTable.end());
+    const auto error =
+        record->second.metadata->RemoveAttributeValue("ets.implements", "modules_static_modify.%%partial-Issue");
+    ASSERT_FALSE(error.has_value());
+
+    // Retain the console output and construction. The detached literal can no longer be passed to
+    // process(Partial<Issue>).
+    auto main = program->functionStaticTable.find("modules_static_modify.ETSGLOBAL.main:void;");
+    ASSERT_NE(main, program->functionStaticTable.end());
+    auto &insns = main->second.ins;
+    const auto init = std::find_if(insns.begin(), insns.end(), IsInitObject);
+    ASSERT_NE(init, insns.end());
+    ASSERT_FALSE(init->IDEmpty());
+    ASSERT_EQ(init->GetID(0), name + "._ctor_:" + name + ";void;");
+    insns.erase(std::next(init), insns.end());
+    insns.emplace_back(ark::pandasm::Create_CHECKCAST(name));
+    insns.emplace_back(ark::pandasm::Create_ISINSTANCE(name));
+    insns.emplace_back(ark::pandasm::Create_LDA_TYPE(name));
+    const auto unionType = "{U" + name + ",std.core.Object}";
+    for (const auto &type : {name + "[]", unionType, unionType + "[][]"}) {
+        auto [it, inserted] = program->recordTable.try_emplace(type, type, program->lang);
+        ASSERT_TRUE(inserted);
+        ASSERT_FALSE(it->second.metadata->SetAttribute("external").has_value());
+        insns.emplace_back(ark::pandasm::Create_LDA_TYPE(type));
+    }
+    insns.emplace_back(ark::pandasm::Create_RETURN_VOID());
+    g_impl->writeAbc(file.get(), LITERAL_INPUT, strlen(LITERAL_INPUT));
+    ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+}
+
+// Test: test-kind=api, api=ArktsModifyApiImpl::moduleSetName, abc-kind=ArkTS2, category=positive, extension=c
+TEST_F(LibAbcKitArkTSModifyApiModulesTest, ModuleSetNameRefreshesUnhostedObjectLiteral)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareUnhostedLiteral());
+    StaticFile file(g_impl->openAbc(LITERAL_INPUT, strlen(LITERAL_INPUT)), g_impl->closeFile);
+    ASSERT_NE(file, nullptr);
+    const auto oldName = "modules_static_modify" + LITERAL_SUFFIX;
+    const auto newName = NEW_NAME + LITERAL_SUFFIX;
+    const auto &records = file->GetStaticProgram()->recordTable;
+    ASSERT_NE(records.find(oldName), records.end());
+    ASSERT_TRUE(records.at(oldName).metadata->GetAttributeValues("ets.implements").empty());
+    ASSERT_EQ(file->localModules.count("modules_static_modify"), 1U);
+    auto *module = file->localModules.at("modules_static_modify").get();
+    ASSERT_TRUE(g_implArkM->moduleSetName(g_implArkI->coreModuleToArktsModule(module), NEW_NAME));
+    ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+
+    // Check the constructor before emission so an unresolved method cannot trap the assembler.
+    const auto ctor = newName + "._ctor_:" + newName + ";void;";
+    ASSERT_EQ(records.count(newName), 1U);
+    ASSERT_EQ(records.count(oldName), 0U);
+    ASSERT_EQ(file->GetStaticProgram()->functionInstanceTable.count(ctor), 1U);
+    g_impl->writeAbc(file.get(), OUTPUT_PATH, strlen(OUTPUT_PATH));
+    ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+    file.reset(g_impl->openAbc(OUTPUT_PATH, strlen(OUTPUT_PATH)));
+    ASSERT_NE(file, nullptr);
+    const auto *reopened = file->GetStaticProgram();
+    EXPECT_EQ(reopened->functionInstanceTable.count(ctor), 1U);
+    EXPECT_EQ(reopened->functionInstanceTable.count(newName + ".%%get-title:" + newName + ";std.core.String;"), 1U);
+    EXPECT_EQ(reopened->functionInstanceTable.count(newName + ".%%set-title:" + newName + ";std.core.String;void;"),
+              1U);
+    const auto mainIt = reopened->functionStaticTable.find("New.ETSGLOBAL.main:void;");
+    ASSERT_NE(mainIt, reopened->functionStaticTable.end());
+    const auto &insns = mainIt->second.ins;
+    const auto init = std::find_if(insns.begin(), insns.end(), IsInitObject);
+    ASSERT_NE(init, insns.end());
+    ASSERT_FALSE(init->IDEmpty());
+    EXPECT_EQ(init->GetID(0), ctor);
+    const auto unionType = "{U" + newName + ",std.core.Object}";
+    const std::vector<std::string> expected {newName, newName, newName, newName + "[]", unionType, unionType + "[][]"};
+    std::vector<std::string> ids;
+    for (auto it = std::next(init); it != insns.end(); ++it) {
+        if (!it->IDEmpty()) {
+            ids.push_back(it->GetID(0));
+        }
+    }
+    ASSERT_EQ(ids, expected);
+    EXPECT_EQ(helpers::ExecuteStaticAbc(LITERAL_INPUT, "modules_static_modify", "main"), "25\n");
+    EXPECT_EQ(helpers::ExecuteStaticAbc(OUTPUT_PATH, NEW_NAME, "main"), "25\n");
+}
+
+// Test: test-kind=api, api=ArktsModifyApiImpl::moduleSetName, abc-kind=ArkTS2, category=negative, extension=c
+TEST_F(LibAbcKitArkTSModifyApiModulesTest, ModuleSetNameRejectsLiteralCollisionBeforeMutation)
+{
+    ASSERT_NO_FATAL_FAILURE(PrepareUnhostedLiteral());
+    StaticFile file(g_impl->openAbc(LITERAL_INPUT, strlen(LITERAL_INPUT)), g_impl->closeFile);
+    ASSERT_NE(file, nullptr);
+    auto *program = file->GetStaticProgram();
+    ASSERT_EQ(file->localModules.count("modules_static_modify"), 1U);
+    auto *module = file->localModules.at("modules_static_modify").get();
+    const auto target = NEW_NAME + LITERAL_SUFFIX;
+    auto [it, inserted] = program->recordTable.try_emplace(target, target, program->lang);
+    ASSERT_TRUE(inserted);
+    ASSERT_FALSE(it->second.metadata->SetAttribute("external").has_value());
+    auto *arkModule = g_implArkI->coreModuleToArktsModule(module);
+    ASSERT_NE(arkModule, nullptr);
+    EXPECT_FALSE(g_implArkM->moduleSetName(arkModule, NEW_NAME));
+    EXPECT_EQ(g_impl->getLastError(), ABCKIT_STATUS_INTERNAL_ERROR);
+    EXPECT_EQ(module->moduleName->impl, "modules_static_modify");
+    EXPECT_EQ(program->recordTable.count("modules_static_modify.ETSGLOBAL"), 1U);
+    EXPECT_EQ(program->recordTable.count("New.ETSGLOBAL"), 0U);
+    EXPECT_EQ(program->recordTable.count("modules_static_modify" + LITERAL_SUFFIX), 1U);
+    // Exercise a second modifier pass on the same file. The first write must have reindexed the literal.
+    for (const auto *next : {"Retry", "Again"}) {
+        ASSERT_TRUE(g_implArkM->moduleSetName(arkModule, next));
+        ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+        g_impl->writeAbc(file.get(), OUTPUT_PATH, strlen(OUTPUT_PATH));
+        ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+        EXPECT_EQ(module->moduleName->impl, next);
+        const auto main = program->functionStaticTable.find(std::string(next) + ".ETSGLOBAL.main:void;");
+        ASSERT_NE(main, program->functionStaticTable.end());
+        const auto &insns = main->second.ins;
+        ASSERT_TRUE(std::any_of(insns.begin(), insns.end(), [next](const auto &insn) {
+            return insn.opcode == ark::pandasm::Opcode::CHECKCAST && !insn.IDEmpty() &&
+                   insn.GetID(0) == next + LITERAL_SUFFIX;
+        }));
+    }
+}
+
+// Test: test-kind=api, api=ArktsModifyApiImpl::moduleSetName, abc-kind=ArkTS2, category=negative, extension=c
+TEST_F(LibAbcKitArkTSModifyApiModulesTest, ModuleSetNameRejectsWriteAfterPartialRename)
+{
+    StaticFile file(g_impl->openAbc(INPUT_PATH, strlen(INPUT_PATH)), g_impl->closeFile);
+    ASSERT_NE(file, nullptr);
+    auto *program = file->GetStaticProgram();
+    ASSERT_EQ(file->localModules.count("modules_static_modify"), 1U);
+    auto *module = file->localModules.at("modules_static_modify").get();
+    // Simulate an inconsistent function table discovered after ETSGLOBAL has changed.
+    auto main = program->functionStaticTable.extract("modules_static_modify.ETSGLOBAL.main:void;");
+    ASSERT_FALSE(main.empty());
+    main.key() = "invalid";
+    program->functionStaticTable.insert(std::move(main));
+    EXPECT_FALSE(g_implArkM->moduleSetName(g_implArkI->coreModuleToArktsModule(module), NEW_NAME));
+    EXPECT_EQ(g_impl->getLastError(), ABCKIT_STATUS_INTERNAL_ERROR);
+    g_impl->writeAbc(file.get(), OUTPUT_PATH, strlen(OUTPUT_PATH));
+    EXPECT_EQ(g_impl->getLastError(), ABCKIT_STATUS_WRONG_STATE);
+}
+
+// Test: test-kind=api, api=ArktsModifyApiImpl::moduleSetName, abc-kind=ArkTS2, category=positive, extension=c
+TEST_F(LibAbcKitArkTSModifyApiModulesTest, ModuleSetNameRefreshesLiteralWithCrossModuleNamespaceHost)
+{
+    StaticFile file(g_impl->openAbc(INPUT_PATH, strlen(INPUT_PATH)), g_impl->closeFile);
+    ASSERT_NE(file, nullptr);
+    auto *program = file->GetStaticProgram();
+    const std::string name = "User.modules_static_modify$NS1$NS2$Iface$ObjectLiteral";
+    program->recordTable.try_emplace("User.ETSGLOBAL", "User.ETSGLOBAL", program->lang);
+    auto [it, inserted] = program->recordTable.try_emplace(name, name, program->lang);
+    ASSERT_TRUE(inserted);
+    ASSERT_FALSE(
+        it->second.metadata->SetAttributeValue("ets.implements", "modules_static_modify.NS1.NS2.Iface").has_value());
+    ASSERT_FALSE(it->second.metadata->SetAttributeValue("ets.extends", "std.core.Object").has_value());
+    g_impl->writeAbc(file.get(), LITERAL_INPUT, strlen(LITERAL_INPUT));
+    ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+
+    for (bool hostFirst : {true, false}) {
+        file.reset(g_impl->openAbc(LITERAL_INPUT, strlen(LITERAL_INPUT)));
+        ASSERT_NE(file, nullptr);
+        ASSERT_EQ(file->localModules.count("modules_static_modify"), 1U);
+        ASSERT_EQ(file->localModules.count("User"), 1U);
+        auto *host = g_implArkI->coreModuleToArktsModule(file->localModules.at("modules_static_modify").get());
+        auto *owner = g_implArkI->coreModuleToArktsModule(file->localModules.at("User").get());
+        ASSERT_TRUE(g_implArkM->moduleSetName(hostFirst ? host : owner, hostFirst ? "Host" : "Owner"));
+        ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+        ASSERT_TRUE(g_implArkM->moduleSetName(hostFirst ? owner : host, hostFirst ? "Owner" : "Host"));
+        ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+        g_impl->writeAbc(file.get(), OUTPUT_PATH, strlen(OUTPUT_PATH));
+        ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+        file.reset(g_impl->openAbc(OUTPUT_PATH, strlen(OUTPUT_PATH)));
+        ASSERT_NE(file, nullptr);
+        const auto &records = file->GetStaticProgram()->recordTable;
+        ASSERT_EQ(records.count(name), 0U);
+        const auto literal = records.find("Owner.Host$NS1$NS2$Iface$ObjectLiteral");
+        ASSERT_NE(literal, records.end());
+        EXPECT_EQ(literal->second.metadata->GetAttributeValues("ets.implements"),
+                  std::vector<std::string> {"Host.NS1.NS2.Iface"});
+    }
+}
+
 // Test : test - kind = api, api = ArktsModifyApiImpl::moduleSetName, abc - kind = ArkTS2,
 //               category = positive
 TEST_F(LibAbcKitArkTSModifyApiModulesTest, ModuleSetNameStatic)
@@ -194,7 +397,7 @@ TEST_F(LibAbcKitArkTSModifyApiModulesTest, ModuleSetNameStatic)
     ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
     ASSERT_NE(arkModule, nullptr);
 
-    g_implArkM->moduleSetName(arkModule, NEW_NAME);
+    ASSERT_TRUE(g_implArkM->moduleSetName(arkModule, NEW_NAME));
     ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
     ASSERT_NE(arkModule, nullptr);
 

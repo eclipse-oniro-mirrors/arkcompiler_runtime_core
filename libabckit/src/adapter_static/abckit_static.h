@@ -26,6 +26,9 @@ AbckitFile *OpenAbcStatic(const char *path, size_t len);
 void WriteAbcStatic(AbckitFile *file, const char *path, size_t len);
 void DestroyGraphStatic(AbckitGraph *graph);
 void CloseFileStatic(AbckitFile *file);
+const std::vector<AbckitCoreClass *> &GetOwnedObjectLiteralsStatic(AbckitCoreModule *module);
+AbckitCoreClass *FindObjectLiteralStatic(const AbckitFile *file, const std::string &name);
+void RefreshObjectLiteralNamesStatic(AbckitFile *file);
 
 std::unique_ptr<AbckitCoreEnumField> EnumCreateField(AbckitFile *file, AbckitCoreEnum *owner,
                                                      ark::pandasm::Field &recordField);
