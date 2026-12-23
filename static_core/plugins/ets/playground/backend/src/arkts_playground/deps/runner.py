@@ -369,7 +369,7 @@ class Runner:
         opts = list(options) if options else []
         async with aiofiles.tempfile.TemporaryDirectory(prefix="arkts_playground") as tempdir:
             stsfile_path = await self._save_code(tempdir, code)
-            base = ["--dump-ast", "--extension=ets", f"--output={stsfile_path}.abc"]
+            base = ["--dump-ast", "--extension=ats", f"--output={stsfile_path}.abc"]
             args = base + opts + [stsfile_path]
 
             stdout, stderr, retcode = await self._execute_cmd(self.binary.es2panda, *args)
@@ -429,7 +429,7 @@ class Runner:
         """Compiles ets code stored in file
         :rtype: Dict[str, Any]
         """
-        options.extend(["--extension=ets", f"--output={filename}.abc", filename])
+        options.extend(["--extension=ats", f"--output={filename}.abc", filename])
         stdout, stderr, retcode = await self._execute_cmd(self.binary.es2panda, *options)
         if retcode == -11:
             stderr += "compilation: Segmentation fault"

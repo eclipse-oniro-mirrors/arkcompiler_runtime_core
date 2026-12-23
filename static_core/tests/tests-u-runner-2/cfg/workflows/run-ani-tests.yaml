@@ -24,7 +24,7 @@ parameters:
     opt-level: 2
     es2panda-timeout: 30
     verifier-timeout: 60
-    extension: ets
+    extension: ats
     es2panda-args: [ ]
     es2panda-test-suite-args: [ ]
     boot-panda-files: ""

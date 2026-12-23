@@ -42,7 +42,7 @@ es2panda_gen("async_stack_promise_test_abc") {
   inputs = [ "AsyncStackPromiseTest.ats" ]
   outputs = [ async_stack_promise_test_abc ]
   args = [
-    "--extension=ets",
+    "--extension=ats",
     "--opt-level=0",
     "--output=" + rebase_path(async_stack_promise_test_abc),
     rebase_path(inputs[0]),

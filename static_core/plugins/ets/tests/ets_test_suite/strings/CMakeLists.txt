@@ -69,7 +69,7 @@ add_custom_target(ets_test_suite_strings_concat_stdlib
             --opt-level=2
             --gen-stdlib=true
             --ets-strings-concat=true
-            --extension=ets
+            --extension=ats
             --output ${strings_tests_out_dir}/etsstdlib.abc
     DEPENDS ${es2panda_target}
 )

@@ -61,7 +61,7 @@ es2panda_gen("static_dump_test_abc") {
   inputs = [ "StaticDumpTest.ats" ]
   outputs = [ static_dump_test_abc ]
   args = [
-    "--extension=ets",
+    "--extension=ats",
     "--opt-level=0",
     "--output=" + rebase_path(static_dump_test_abc),
     rebase_path(inputs[0]),

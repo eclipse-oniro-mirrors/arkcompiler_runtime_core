@@ -477,7 +477,7 @@ add_ets_coroutines_test(FILE eworkers_reached_limit.ats
                         MODE "INT"
 )
 
-add_ets_coroutines_test(FILE eworker_interop_exception.ets
+add_ets_coroutines_test(FILE eworker_interop_exception.ats
                         SKIP_ARM32_COMPILER
                         IMPL "STACKFUL"
                         OPTION_SETS_STACKFUL "DEFAULT"

@@ -565,7 +565,7 @@ To reproduce with URunner run:
   --filter=07.expressions/25.equality_expressions/bigint_equality_operators/ne1* \
   --test-file 07.expressions/25.equality_expressions/bigint_equality_operators/ne1_0.ets
 
-(full parameters set): ${runner_path}/runner.sh panda-int ets-cts --extension ets --load-runtimes ets \
+(full parameters set): ${runner_path}/runner.sh panda-int ets-cts --extension ats --load-runtimes ets \
   --work-dir ${path to workflow folder} --build ${build path} --opt-level 2 \
   --es2panda-timeout 30 --verifier-timeout 30 --enable-es2panda True --enable-verifier True \
   --ark-timeout 180 --gc-type g1-gc --full-gc-bombing-frequency 0 \

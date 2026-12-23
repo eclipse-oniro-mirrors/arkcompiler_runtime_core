@@ -58,7 +58,7 @@ function(do_panda_ets_package TARGET)
     set(ES2PANDA_ARGUMENTS
         --opt-level=2
         --thread=0
-        --extension=ets
+        --extension=ats
     )
     if(DEFINED ARG_ETS_VERIFICATOR_ERRORS)
         string(REPLACE "," ":" ARG_ETS_VERIFICATOR_ERRORS, ${ARG_ETS_VERIFICATOR_ERRORS})

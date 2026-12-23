@@ -14,10 +14,10 @@ ets-common-tests/exporting-ambient-decl/main.ats
 ets-common-tests/annotation_import_export_test/AmbientImportAl.ats
 
 #32560
-ets-common-tests/atomics/base_operation_compare_exchange.ets
+ets-common-tests/atomics/base_operation_compare_exchange.ats
 
 #32837
-ets-common-tests/taskpool/asyncrunner_tasks.ets
+ets-common-tests/taskpool/asyncrunner_tasks.ats
 
 # 24986
 ets-common-tests/generics/generics_methods.ats
@@ -25,4 +25,4 @@ ets-common-tests/intrinsics/bigint64array_sort.ats
 ets-common-tests/intrinsics/uint32array_sort.ats
 
 #32560
-ets-common-tests/atomics/base_operation_compare_exchange.ets
+ets-common-tests/atomics/base_operation_compare_exchange.ats

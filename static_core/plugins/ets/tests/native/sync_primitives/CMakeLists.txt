@@ -13,7 +13,7 @@
 
 ets_native_test_helper(ets_native_queue_spinlock_tests
     CPP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/queue_spinlock_tests.cpp
-    ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/queue_spinlock_tests.ets
+    ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/queue_spinlock_tests.ats
     ETS_GTEST_ABC_PATH "ANI_GTEST_ABC_PATH"
     VERIFY_SOURCES true
 )

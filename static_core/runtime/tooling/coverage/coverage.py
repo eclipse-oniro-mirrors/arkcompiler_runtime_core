@@ -1644,7 +1644,7 @@ class GenAst:
 
             if self.mode == 'host-multi':
                 cmd = [str(self.es2panda_path), str(ets_file), f"--dump-ast:output={ast_output}", "--opt-level=0",
-                       "--output", str(abc_output), "--extension", "ets", "--arktsconfig", str(self.arktsconfig_path)]
+                       "--output", str(abc_output), "--extension", "ats", "--arktsconfig", str(self.arktsconfig_path)]
             else:
                 cmd = [str(self.es2panda_path), str(ets_file), f"--dump-ast:output={ast_output}", "--opt-level=0",
                        "--output", str(abc_output)]

@@ -481,7 +481,7 @@ class OptionsTest(TestCase):
 
     @patch('runner.utils.get_config_workflow_folder', lambda: OptionsTest.data_folder)
     @patch('runner.utils.get_config_test_suite_folder', lambda: OptionsTest.data_folder)
-    @patch('sys.argv', ["runner.sh", "panda", "test_suite1", "--force-generate", "--extension=ets"])
+    @patch('sys.argv', ["runner.sh", "panda", "test_suite1", "--force-generate", "--extension=ats"])
     @patch.dict(os.environ, {
         'ARKCOMPILER_RUNTIME_CORE_PATH': ".",
         'ARKCOMPILER_ETS_FRONTEND_PATH': ".",
@@ -512,7 +512,7 @@ class OptionsTest(TestCase):
 
     @patch('runner.utils.get_config_workflow_folder', lambda: OptionsTest.data_folder)
     @patch('runner.utils.get_config_test_suite_folder', lambda: OptionsTest.data_folder)
-    @patch('sys.argv', ["runner.sh", "panda2", "test_suite1", "--force-generate", "--extension=ets",
+    @patch('sys.argv', ["runner.sh", "panda2", "test_suite1", "--force-generate", "--extension=ats",
                         "--es2panda-timeout=60"])
     @patch.dict(os.environ, {
         'ARKCOMPILER_RUNTIME_CORE_PATH': ".",

@@ -8,4 +8,4 @@ koala-related-benchmarks/benchmark-lambda-no-lambda-original.ats
 algorithms/SortingTest.ats
 
 #33140
-std/containers/concurrency/blocking_queue/blocking_queue_first_end_concurrent.ets
+std/containers/concurrency/blocking_queue/blocking_queue_first_end_concurrent.ats

@@ -19,7 +19,7 @@ list-root: ${ARKCOMPILER_RUNTIME_CORE_PATH}/static_core/plugins/ets/tests/test-l
 workflows: [checker]
 
 parameters:
-    extension: ets
+    extension: ats
     load-runtimes: ets
     command-token: "//!"
     build: ${PANDA_BUILD}
@@ -30,11 +30,11 @@ parameters:
 collections:
     ets_tests:
         parameters:
-            extension: ets
+            extension: ats
             checker-test-suite-args:
                 - "--command-token=${parameters.command-token}"
                 - "--frontend ${parameters.build}/${parameters.checker-frontend-relpath}"
-                - "--frontend-options --thread=0,--extension=ets"
+                - "--frontend-options --thread=0,--extension=ats"
     pa_tests:
         parameters:
             extension: pa

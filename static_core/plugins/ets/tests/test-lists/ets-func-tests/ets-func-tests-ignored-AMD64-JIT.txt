@@ -1,5 +1,5 @@
 #35310
-ets_func_tests/std/concurrency/workerlocal_test.ets
+ets_func_tests/std/concurrency/workerlocal_test.ats
 
 #34823
-ets_func_tests/std/containers/BlockingQueue/AddAndPollStress.ets
+ets_func_tests/std/containers/BlockingQueue/AddAndPollStress.ats

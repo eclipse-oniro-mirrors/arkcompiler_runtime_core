@@ -56,7 +56,7 @@ class RunnerRecheck(RunnerFileBased):
         self.collect_ignored_test_lists()
 
         flags = [
-            '--extension=ets',
+            '--extension=ats',
             '--plugins=e2p_test_plugin_recheck',
             '--exit-after-phase',
             'plugins-after-check',

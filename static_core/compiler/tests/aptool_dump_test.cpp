@@ -1071,7 +1071,7 @@ TEST_F(AptoolDumpTest, IntegrationTestFullPgoWorkflow)
     // Step 1: Compile ETS to ABC
     {
         auto outputArg = "--output=" + abcPath.string();
-        auto res = os::exec::Exec(ctx.es2pandaPath.c_str(), "--extension=ets", outputArg.c_str(),
+        auto res = os::exec::Exec(ctx.es2pandaPath.c_str(), "--extension=ats", outputArg.c_str(),
                                   ctx.etsSourcePath.string().c_str());
         ASSERT_TRUE(res) << "es2panda exec failed: " << res.Error().ToString();
         ASSERT_EQ(res.Value(), 0) << "Failed to compile ETS file to ABC";
@@ -1155,7 +1155,7 @@ TEST_F(AptoolDumpTest, IntegrationTestPandaFileFiltering)
     // Compile
     {
         auto outputArg = "--output=" + abcPath.string();
-        auto res = os::exec::Exec(ctx.es2pandaPath.c_str(), "--extension=ets", outputArg.c_str(),
+        auto res = os::exec::Exec(ctx.es2pandaPath.c_str(), "--extension=ats", outputArg.c_str(),
                                   ctx.etsSourcePath.string().c_str());
         ASSERT_TRUE(res) << "es2panda exec failed: " << res.Error().ToString();
         ASSERT_EQ(res.Value(), 0) << "Failed to compile";

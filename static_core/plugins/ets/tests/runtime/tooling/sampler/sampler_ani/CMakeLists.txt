@@ -13,6 +13,6 @@
 
 tooling_ets_native_test(ani_test_sampler
     CPP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/create_vm_sampler.cpp
-    ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/create_vm_sampler.ets
+    ETS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/create_vm_sampler.ats
     LIBRARIES aspt_converter_static
 )

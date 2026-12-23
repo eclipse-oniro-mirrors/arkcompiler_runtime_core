@@ -291,7 +291,7 @@ spec/17.Experimental_Features/Iterable_Types/for_of_11.ats
 spec/17.Experimental_Features/Iterable_Types/for-of-s01-array-08.ats
 
 ### Type Erasure
-std/containers/BuiltinArrayMapTest.ets
+std/containers/BuiltinArrayMapTest.ats
 
 #25264
 std/core/ConsoleArrayTest.ats
@@ -354,5 +354,5 @@ regression/15278_0.ats
 std/core/EAWorker_out_of_coro_creation.ats
 
 #31475
-std/concurrency/message_basic_interface.ets
+std/concurrency/message_basic_interface.ats
 spec/15.Semantic_Rules/Compatibility_Features/Extended_Conditional_Expressions/string/expr/string-expression-assert.ats

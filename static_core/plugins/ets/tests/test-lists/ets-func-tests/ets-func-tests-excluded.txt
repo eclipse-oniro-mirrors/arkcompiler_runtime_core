@@ -12,7 +12,7 @@ spec/05.Generics/callFromAsyncLambda.ats
 spec/17.Experimental_Features/17.3.Indexable_Types/idx-s02-0020.ats
 spec/17.Experimental_Features/17.3.Indexable_Types/idx-s02-0030.ats
 # extended
-std/containers/ArrayTestChecked.ets
+std/containers/ArrayTestChecked.ats
 std/core/NumberTest.ats
 std/core/std_core_boolean_instance_Boolean_and.ats
 std/core/std_core_boolean_instance_Boolean_and.ats
@@ -80,7 +80,7 @@ std/core/std_core_BigInt_instance_BigInt_toString_011.ats
 
 # 3.
 # TypeError: Type '(resolve: () => void) => void' is not compatible with type '(resolve: (value: void|PromiseLike<void>) => void, reject: (error: Error) => void) => void'
-std/concurrency/AsyncLockTest.ets
+std/concurrency/AsyncLockTest.ats
 
 # Deprecated operations on char #27402
 std/core/std_core_array_map_char_array_func_char.ats

@@ -63,13 +63,13 @@ class RunnerJSParser(RunnerJS):
         test_dirs: List[TestDirectory] = [
             TestDirectory('compiler/ts', 'ts', flags=['--extension=ts']),
             TestDirectory('compiler/ets', 'ats', flags=[
-                '--extension=ets',
+                '--extension=ats',
                 f'--arktsconfig={self.arktsconfig}'
             ]),
             TestDirectory('parser/ts', 'ts', flags=['--parse-only', '--extension=ts']),
             TestDirectory('parser/as', 'ts', flags=['--parse-only', '--extension=as']),
             TestDirectory('parser/ets', 'ats', flags=[
-                '--extension=ets',
+                '--extension=ats',
                 f'--arktsconfig={self.arktsconfig}'
             ]),
         ]

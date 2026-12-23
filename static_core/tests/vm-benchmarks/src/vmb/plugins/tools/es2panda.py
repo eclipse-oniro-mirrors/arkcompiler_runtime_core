@@ -121,7 +121,7 @@ class Tool(Es2PandaToolBase):
             'bin', 'arktsconfig.json'))
         panda_stdlib_src = os.environ.get('PANDA_STDLIB_SRC', None)
         stdlib_opt = f'--stdlib={panda_stdlib_src}' if panda_stdlib_src else '--gen-stdlib=false'
-        self.opts = f'{stdlib_opt} --extension=ets --opt-level=2 ' \
+        self.opts = f'{stdlib_opt} --extension=ats --opt-level=2 ' \
             f'{self.custom}'
         if self.custom_path:
             self.es2panda = self.ensure_file(self.custom_path)

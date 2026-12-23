@@ -1,5 +1,5 @@
 # Not included in cmake
-ets-common-tests/atomics/base_operation_compare_exchange.ets
+ets-common-tests/atomics/base_operation_compare_exchange.ats
 
 # TODO(dkofanov): deprecated directory-globbing package import
 ets-common-tests/recursive_import/recursive_import_binds_all.ats

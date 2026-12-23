@@ -76,6 +76,6 @@ class WorkflowImportConfigTest(unittest.TestCase):
         self.assertSetEqual(set(step.args), {
             "--arktsconfig=world",
             "--thread=3",
-            "--extension=ets",
+            "--extension=ats",
             "${test-id}"
         })

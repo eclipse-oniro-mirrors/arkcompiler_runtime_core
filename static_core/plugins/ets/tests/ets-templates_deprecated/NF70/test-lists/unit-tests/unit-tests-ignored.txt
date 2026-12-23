@@ -1,5 +1,5 @@
 #33449
-ets-common-tests/taskpool/blocked_expand_tasks.ets
+ets-common-tests/taskpool/blocked_expand_tasks.ats
 
 # 28002
 ets-common-tests/imported_modules_TL_exec_2/a.ats
@@ -17,13 +17,13 @@ ets-common-tests/exporting-ambient-decl/main.ats
 ets-common-tests/annotation_import_export_test/AmbientImportAl.ats
 
 #32560
-ets-common-tests/atomics/base_operation_compare_exchange.ets
+ets-common-tests/atomics/base_operation_compare_exchange.ats
 
 #32837
-ets-common-tests/taskpool/asyncrunner_tasks.ets
+ets-common-tests/taskpool/asyncrunner_tasks.ats
 
 #32382
-ets-common-tests/taskpool/long_task.ets
+ets-common-tests/taskpool/long_task.ats
 
 # 24986
 ets-common-tests/generics/generics_methods.ats
@@ -31,4 +31,4 @@ ets-common-tests/intrinsics/bigint64array_sort.ats
 ets-common-tests/intrinsics/uint32array_sort.ats
 
 #32560
-ets-common-tests/atomics/base_operation_compare_exchange.ets
+ets-common-tests/atomics/base_operation_compare_exchange.ats

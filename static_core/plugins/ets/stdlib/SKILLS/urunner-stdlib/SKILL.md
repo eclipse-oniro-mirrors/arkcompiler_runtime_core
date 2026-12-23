@@ -105,7 +105,7 @@ The stdlib tests are typically run with:
 --show-progress          # Show progress bar
 --processes <N>          # Number of parallel processes (default: all)
 --force-generate         # Force regeneration of test files
---extension ets          # File extension (default: ets)
+--extension ats          # File extension (default: ats)
 --load-runtimes ets      # Runtimes to load
 --opt-level 2            # Optimization level (0-3)
 --timeout <N>            # Test timeout in seconds

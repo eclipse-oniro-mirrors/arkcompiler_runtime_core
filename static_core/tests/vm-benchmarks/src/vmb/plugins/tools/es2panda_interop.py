@@ -40,7 +40,7 @@ class Tool(Es2PandaToolBase):
             self.panda_root = self.ensure_dir(self.panda_root, "clang_x64")
         self.default_arktsconfig = str(Path(self.panda_root).joinpath(
             'arkcompiler', 'ets_frontend', 'arktsconfig.json'))
-        self.opts = f'--extension=ets --opt-level=2 {self.custom}'
+        self.opts = f'--extension=ats --opt-level=2 {self.custom}'
         self.es2panda = self.ensure_file(self.panda_root, 'arkcompiler', 'ets_frontend', 'es2panda')
 
     @property

@@ -432,7 +432,7 @@ if (with_stdlib) {
           "list lines")
     }
     args = [
-      "--extension=ets",
+      "--extension=ats",
       "--opt-level=2",
       "--gen-stdlib=true",
       "--strict=true",
