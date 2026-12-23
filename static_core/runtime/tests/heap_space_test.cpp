@@ -248,6 +248,51 @@ TEST_F(HeapSpaceTest, SharedPoolTest)
     genSpaces_->FreeSharedPool(sharedPool.GetMem(), sharedPool.GetSize());
 }
 
+TEST_F(HeapSpaceTest, RestoreYoungSpaceMaxSizeAfterPostponeTest)
+{
+    static constexpr size_t YOUNG_SIZE = 4_MB;
+    static constexpr size_t POSTPONE_YOUNG_SIZE = 8_MB;
+    static constexpr size_t INIT_HEAP_SIZE = 16_MB;
+    static constexpr size_t MAX_HEAP_SIZE = 32_MB;
+    static constexpr size_t REQUESTED_SIZE = 1_MB;
+    GenerationalSpacesHolder gsh(YOUNG_SIZE, YOUNG_SIZE, INIT_HEAP_SIZE, MAX_HEAP_SIZE);
+
+    // Emulate PostponeGCStart: enlarge young space limit
+    ASSERT_EQ(genSpaces_->UpdateYoungSpaceMaxSize(POSTPONE_YOUNG_SIZE), YOUNG_SIZE);
+    ASSERT_EQ(genSpaces_->GetMaxYoungSize(), POSTPONE_YOUNG_SIZE);
+    // Emulate young allocations during postponed GC
+    auto pool1 = genSpaces_->TryAllocPoolForYoung(YOUNG_SIZE, SpaceType::SPACE_TYPE_OBJECT,
+                                                  AllocatorType::FREELIST_ALLOCATOR, nullptr);
+    ASSERT_NE(pool1, NULLPOOL);
+    auto pool2 = genSpaces_->TryAllocPoolForYoung(YOUNG_SIZE, SpaceType::SPACE_TYPE_OBJECT,
+                                                  AllocatorType::FREELIST_ALLOCATOR, nullptr);
+    ASSERT_NE(pool2, NULLPOOL);
+    ASSERT_EQ(genSpaces_->GetCurrentFreeYoungSize(), 0);
+
+    // Emulate PostponeGCEnd: restore original limit while occupied young pools exceed it
+    ASSERT_EQ(genSpaces_->UpdateYoungSpaceMaxSize(YOUNG_SIZE), POSTPONE_YOUNG_SIZE);
+    ASSERT_EQ(genSpaces_->GetMaxYoungSize(), YOUNG_SIZE);
+    ASSERT_EQ(genSpaces_->GetCurrentYoungSize(), YOUNG_SIZE);
+    ASSERT_EQ(genSpaces_->GetCurrentFreeYoungSize(), 0);
+    ASSERT_FALSE(genSpaces_->CanAllocInSpace(GenerationalSpaces::IS_YOUNG_SPACE, YOUNG_SIZE));
+
+    // UpdateSize must not underflow while young space is over-occupied
+    genSpaces_->UpdateSize(REQUESTED_SIZE);
+    ASSERT_EQ(genSpaces_->GetCurrentYoungSize(), YOUNG_SIZE);
+    ASSERT_EQ(genSpaces_->GetCurrentFreeYoungSize(), 0);
+
+    // Free young pools one by one: free size stays zero until occupied fits into the restored limit
+    genSpaces_->FreeYoungPool(pool1.GetMem(), pool1.GetSize());
+    ASSERT_EQ(genSpaces_->GetCurrentFreeYoungSize(), 0);
+    ASSERT_FALSE(genSpaces_->CanAllocInSpace(GenerationalSpaces::IS_YOUNG_SPACE, YOUNG_SIZE));
+
+    genSpaces_->FreeYoungPool(pool2.GetMem(), pool2.GetSize());
+    ASSERT_EQ(genSpaces_->GetMaxYoungSize(), YOUNG_SIZE);
+    ASSERT_EQ(genSpaces_->GetCurrentYoungSize(), YOUNG_SIZE);
+    ASSERT_EQ(genSpaces_->GetCurrentFreeYoungSize(), YOUNG_SIZE);
+    ASSERT_TRUE(genSpaces_->CanAllocInSpace(GenerationalSpaces::IS_YOUNG_SPACE, YOUNG_SIZE));
+}
+
 TEST_F(HeapSpaceTest, ClampNewMaxSizeTest)
 {
     // NOLINTNEXTLINE(readability-magic-numbers)
