@@ -445,24 +445,7 @@ export namespace containers {
         * @returns { boolean } true if the value is in the ConcurrentHashMap
         */
         public override has(key: K): boolean {
-            const buck = this.getBucket(key);
-            if (buck !== undefined) {
-                const buckSize = buck.length;
-                ConcurrencyHelpers.mutexLock(this.bucketsMutex);
-                const buckIndex = this.getBucketIndex(key);
-                ConcurrencyHelpers.mutexUnlock(this.bucketsMutex);
-                for (let i = 0; i < buckSize; i++) {
-                    const node = this.atomicBucketAt(buckIndex, buck, i);
-                    if (node === null) {
-                        continue;
-                    }
-                    if (ConcurrentHashMap.sameValueZero(node.key, key)) {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            return this.findValue(key) !== undefined;
         }
 
         /**
@@ -502,14 +485,14 @@ export namespace containers {
         }
 
         private deleteImpl(key: K): V | undefined {
-            const buck = this.getBucket(key);
+            ConcurrencyHelpers.mutexLock(this.bucketsMutex);
+            const buckIndex = this.getBucketIndex(key);
+            const buck = this.buckets[buckIndex];
+            ConcurrencyHelpers.mutexUnlock(this.bucketsMutex);
             if (buck === undefined) {
                 return undefined;
             }
 
-            ConcurrencyHelpers.mutexLock(this.bucketsMutex);
-            const buckIndex = this.getBucketIndex(key);
-            ConcurrencyHelpers.mutexUnlock(this.bucketsMutex);
             ConcurrencyHelpers.mutexLock(this.delMutex);
             const buckSize = buck.length;
             for (let i = 0; i < buckSize; i++) {
@@ -588,24 +571,40 @@ export namespace containers {
         * @returns { V | undefined } value if associated with key is present.
         */
         public override get(key: K): V | undefined {
-            const buck = this.getBucket(key);
-            if (buck !== undefined) {
-                const buckSize = buck.length;
-                ConcurrencyHelpers.mutexLock(this.bucketsMutex);
-                const buckIndex = this.getBucketIndex(key);
+            return this.findValue(key);
+        }
+
+        private findValue(key: K): V | undefined {
+            let buck: ConcurrentHashMapBucket<K, V> = undefined;
+            let lock: Object | undefined = undefined;
+            ConcurrencyHelpers.mutexLock(this.bucketsMutex);
+            try {
+                const idx = this.getBucketIndex(key);
+                buck = this.buckets[idx];
+                lock = buck === undefined ? undefined : this.getOrCreateBucketMutex(idx);
+            } finally {
                 ConcurrencyHelpers.mutexUnlock(this.bucketsMutex);
+            }
+            if (buck === undefined || lock === undefined) {
+                return undefined;
+            }
+            return this.findLocked(key, buck, lock);
+        }
+
+        private findLocked(key: K, buck: Array<MapNode<K, V>>, lock: Object): V | undefined {
+            ConcurrencyHelpers.mutexLock(lock);
+            try {
+                const buckSize = buck.length;
                 for (let i = 0; i < buckSize; i++) {
-                    const node = this.atomicBucketAt(buckIndex, buck, i);
-                    if (node === null) {
-                        continue;
-                    }
+                    const node = buck[i];
                     if (ConcurrentHashMap.sameValueZero(node.key, key)) {
                         return node.val;
                     }
                 }
+                return undefined;
+            } finally {
+                ConcurrencyHelpers.mutexUnlock(lock);
             }
-
-            return undefined;
         }
 
         /**

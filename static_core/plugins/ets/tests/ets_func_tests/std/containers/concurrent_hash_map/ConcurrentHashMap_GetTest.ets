@@ -189,7 +189,98 @@ function main(): int {
         arktest.assertTrue(flagCounter >= 0);
     });
 
+    concurrentHashMapTestsuite.addTest('tailChanges', testTailChanges);
+    concurrentHashMapTestsuite.addTest('deleteMovesLastKey', testDeleteMovesLastKey);
+
     return concurrentHashMapTestsuite.run();
+}
+
+type IntMap = containers.ConcurrentHashMap<int, int>;
+
+function awaitStart(ready: AtomicInt, participants: int): void {
+    ready.fetchAdd(1);
+    while (ready.load() < participants) {
+        Coroutine.Schedule();
+    }
+}
+
+function testTailChanges(): void {
+    const map = new IntMap();
+    for (let key = 1; key <= 25; key += 8) {
+        map.set(key, key);
+    }
+    const ready = new AtomicInt(0);
+    const workers: EAWorker[] = [];
+    const jobs: Job<boolean>[] = [];
+    try {
+        for (let i = 0; i < 4; i++) {
+            const id = i;
+            const worker = new EAWorker();
+            worker.start();
+            workers.push(worker);
+            jobs.push(worker.run<boolean>((): boolean => {
+                awaitStart(ready, 4);
+                for (let round = 0; round < 10000; round++) {
+                    if (id == 0) {
+                        map.set(33, 33);
+                        if (!map.delete(33)) {
+                            return false;
+                        }
+                    } else if (id == 1) {
+                        if (map.get(25) != 25 || !map.has(25)) {
+                            return false;
+                        }
+                    } else if (id == 2) {
+                        if (map.get(41) !== undefined || map.has(41)) {
+                            return false;
+                        }
+                    } else {
+                        const value = map.get(33);
+                        if (value !== undefined && value != 33) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }));
+        }
+        for (let i = 0; i < jobs.length; i++) {
+            arktest.assertTrue(jobs[i].Await());
+        }
+    } finally {
+        ready.store(4);
+        for (let i = 0; i < workers.length; i++) {
+            workers[i].quit();
+        }
+    }
+    arktest.assertEQ(map.size, 4);
+    arktest.assertEQ(map.get(25), 25);
+    arktest.assertEQ(map.get(33), undefined);
+}
+
+function testDeleteMovesLastKey(): void {
+    const worker = new EAWorker();
+    worker.start();
+    try {
+        for (let round = 0; round < 2000; round++) {
+            const map = new IntMap();
+            map.set(17, 17);
+            map.set(25, 25);
+            map.set(33, 33);
+            const ready = new AtomicInt(0);
+            const deleted = worker.run<boolean>((): boolean => {
+                awaitStart(ready, 2);
+                return map.delete(17);
+            });
+            awaitStart(ready, 2);
+            const found = round % 2 == 0 ? map.get(33) == 33 : map.has(33);
+            arktest.assertTrue(deleted.Await());
+            arktest.assertTrue(found);
+            arktest.assertEQ(map.get(33), 33);
+        }
+    } finally {
+        worker.quit();
+    }
 }
 
 function setAll() {
