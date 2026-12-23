@@ -34,22 +34,28 @@ namespace ark::ets::intrinsics {
 
 namespace {
 // NOTE: requires parent handle scope
-EtsObject *TypeAPIMethodInvokeImplementation(EtsExecutionContext *executionCtx, EtsMethod *meth, EtsObject *recv,
-                                             EtsArray *args)
+// Build the argument vector for `meth`/`recv`/`args` in the calling convention
+// expected by Method::Invoke (receiver first for instance methods, then boxed
+// primitives). On failure a pending exception is set (NullPointerException for
+// a null receiver on an instance method); an empty result is valid for a
+// static no-arg method, so callers must check HasPendingException rather than
+// empty().
+PandaVector<Value> BuildInvokeArguments(EtsMethod *meth, EtsObject *recv, EtsArray *args)
 {
-    if (meth->IsAbstract()) {
-        ASSERT(recv != nullptr);
-        meth = recv->GetClass()->ResolveVirtualMethod(meth);
-    }
     size_t methArgsCount = meth->GetNumArgs();
     PandaVector<Value> realArgs {methArgsCount};
     size_t firstRealArg = 0;
     if (!meth->IsStatic()) {
+        if (UNLIKELY(recv == nullptr)) {
+            ThrowNullPointerException();
+            return {};
+        }
         realArgs[0] = Value(recv->GetCoreType());
         firstRealArg = 1;
     }
 
-    size_t argsLength = args->GetLength();
+    // `args` may be null for a zero-arg call; treat it as an empty array.
+    size_t argsLength = (args != nullptr) ? args->GetLength() : 0;
     if (methArgsCount - firstRealArg != argsLength) {
         UNREACHABLE();
     }
@@ -68,6 +74,32 @@ EtsObject *TypeAPIMethodInvokeImplementation(EtsExecutionContext *executionCtx, 
             realArgs[firstRealArg + i] =
                 Value(EtsBoxPrimitive<T>::FromCoreType(EtsObject::FromCoreType(arg))->GetValue());
         });
+    }
+    return realArgs;
+}
+
+EtsObject *TypeAPIMethodInvokeImplementation(EtsExecutionContext *executionCtx, EtsMethod *meth, EtsObject *recv,
+                                             EtsArray *args)
+{
+    if (UNLIKELY(meth == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    if (meth->IsAbstract()) {
+        if (UNLIKELY(recv == nullptr)) {
+            ThrowNullPointerException();
+            return nullptr;
+        }
+        meth = recv->GetClass()->ResolveVirtualMethod(meth);
+    }
+    if (UNLIKELY(meth == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+
+    auto realArgs = BuildInvokeArguments(meth, recv, args);
+    if (UNLIKELY(executionCtx->GetMT()->HasPendingException())) {
+        return nullptr;
     }
 
     ASSERT(meth->GetPandaMethod()->GetNumArgs() == realArgs.size());
@@ -90,7 +122,10 @@ EtsObject *TypeAPIMethodInvokeImplementation(EtsExecutionContext *executionCtx, 
 
 EtsMethod *GetEtsMethod(ObjectHeader *methodTypeObj)
 {
-    ASSERT(methodTypeObj != nullptr);
+    if (UNLIKELY(methodTypeObj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *methodType = EtsTypeAPIType::FromCoreType(methodTypeObj);
     return EtsMethod::FromTypeDescriptor(methodType->GetRuntimeTypeDescriptor()->GetMutf8(),
                                          methodType->GetContextLinker());
@@ -107,7 +142,9 @@ EtsObject *TypeAPIMethodInvoke(ObjectHeader *methodTypeObj, EtsObject *recv, Ets
     // this method shouldn't trigger gc, because class is loaded,
     // however static analyzer blames this line
     auto *meth = GetEtsMethod(methodTypeObj);
-    ASSERT(meth != nullptr);
+    if (UNLIKELY(meth == nullptr)) {
+        return nullptr;
+    }
     return TypeAPIMethodInvokeImplementation(executionCtx, meth, recvHandle.GetPtr(), argsHandle.GetPtr());
 }
 
@@ -118,10 +155,16 @@ EtsObject *TypeAPIMethodInvokeConstructor(ObjectHeader *methodTypeObj, EtsArray 
     EtsHandle<EtsArray> argsHandle {executionCtx, args};
 
     auto *meth = GetEtsMethod(methodTypeObj);
-    ASSERT(meth != nullptr);
+    if (UNLIKELY(meth == nullptr)) {
+        return nullptr;
+    }
     ASSERT(meth->IsConstructor());
     auto klass = meth->GetClass()->GetRuntimeClass();
     auto initedObj = ObjectHeader::Create(executionCtx->GetMT(), klass);
+    if (UNLIKELY(initedObj == nullptr)) {
+        ASSERT(executionCtx->GetMT()->HasPendingException());
+        return nullptr;
+    }
     ASSERT(initedObj->ClassAddr<Class>() == klass);
     VMHandle<EtsObject> ret {executionCtx->GetMT(), initedObj};
     TypeAPIMethodInvokeImplementation(executionCtx, meth, ret.GetPtr(), argsHandle.GetPtr());

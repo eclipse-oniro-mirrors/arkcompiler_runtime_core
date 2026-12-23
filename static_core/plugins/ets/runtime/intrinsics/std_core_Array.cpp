@@ -44,13 +44,40 @@
 
 namespace ark::ets::intrinsics {
 
+// Checked size_t arithmetic to prevent allocation-size underflow / overflow in join size computation.
+static bool CheckedAdd(size_t lhs, size_t rhs, size_t *result)
+{
+    if (UNLIKELY(lhs > std::numeric_limits<size_t>::max() - rhs)) {
+        return false;
+    }
+    *result = lhs + rhs;
+    return true;
+}
+
+static bool CheckedMul(size_t lhs, size_t rhs, size_t *result)
+{
+    if (UNLIKELY(rhs != 0 && lhs > std::numeric_limits<size_t>::max() / rhs)) {
+        return false;
+    }
+    *result = lhs * rhs;
+    return true;
+}
+
 EtsObject *EtsStdCoreArrayGet(EtsStdCoreArray *array, int32_t index)
 {
+    if (UNLIKELY(array == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     return array->StdCoreArrayGet(index);
 }
 
 void EtsStdCoreArraySet(EtsStdCoreArray *array, int32_t index, EtsObject *value)
 {
+    if (UNLIKELY(array == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     return array->StdCoreArraySet(index, value);
 }
 
@@ -227,6 +254,13 @@ extern "C" EtsInt EtsStdCoreArrayInternalLastIndexOf(ObjectHeader *bufferObject,
 
 static uint32_t NormalizeIndex(int32_t idx, int64_t len)
 {
+    // A negative length is an invalid input from a native caller (e.g. EtsStdCoreArrayFillImpl via
+    // Array.fillImpl). Clamp to 0 to avoid UB on `-len` (e.g. INT64_MIN) and to keep callers from
+    // indexing into a negative-length range. len == 0 (an empty but valid array) is handled by the
+    // original logic below, which clamps both indices to 0 and lets the `endInd <= startInd` early-out fire.
+    if (len < 0) {
+        return 0;
+    }
     if (idx < 0) {
         return idx < -len ? 0 : idx + len;
     }
@@ -437,7 +471,9 @@ static ark::ets::EtsString *GetObjStr(EtsExecutionContext *executionCtx, EtsClas
         return nullptr;
     }
     auto *resultObject = EtsObject::FromCoreType(result.GetAs<ObjectHeader *>());
-    ASSERT(resultObject != nullptr);
+    if (UNLIKELY(resultObject == nullptr)) {
+        return EtsString::CreateNewEmptyString();
+    }
     return EtsString::FromEtsObject(resultObject);
 }
 
@@ -580,11 +616,38 @@ static bool ComputeCharSize(ElementComputeResult &res, EtsHandle<EtsObjectArray>
         }
     }
 
-    res.utf8Size = res.utf8Size + res.intCount * MaxChars<EtsLong>() + res.doubleCount * MaxChars<EtsDouble>();
+    // Compute worst-case utf8 size for numeric elements using checked arithmetic so that an overflow
+    // cannot shrink the downstream allocation and cause a buffer overflow.
+    size_t intChars = 0;
+    size_t doubleChars = 0;
+    if (UNLIKELY(!CheckedMul(res.intCount, MaxChars<EtsLong>(), &intChars) ||
+                 !CheckedMul(res.doubleCount, MaxChars<EtsDouble>(), &doubleChars) ||
+                 !CheckedAdd(res.utf8Size, intChars, &res.utf8Size) ||
+                 !CheckedAdd(res.utf8Size, doubleChars, &res.utf8Size))) {
+        auto *executionCtx = EtsExecutionContext::GetCurrent();
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                          "Array.join: result size overflow");
+        return false;
+    }
+    size_t sepCount = actualLength - 1;
     if (separatorHandle->IsUtf16()) {
-        res.utf16Size += separatorHandle->GetUtf16Length() * (actualLength - 1);
+        size_t sepChars = 0;
+        if (UNLIKELY(!CheckedMul(separatorHandle->GetUtf16Length(), sepCount, &sepChars) ||
+                     !CheckedAdd(res.utf16Size, sepChars, &res.utf16Size))) {
+            auto *executionCtx = EtsExecutionContext::GetCurrent();
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                              "Array.join: result size overflow");
+            return false;
+        }
     } else {
-        res.utf8Size += separatorHandle->GetUtf8Length() * (actualLength - 1);
+        size_t sepChars = 0;
+        if (UNLIKELY(!CheckedMul(separatorHandle->GetUtf8Length(), sepCount, &sepChars) ||
+                     !CheckedAdd(res.utf8Size, sepChars, &res.utf8Size))) {
+            auto *executionCtx = EtsExecutionContext::GetCurrent();
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                              "Array.join: result size overflow");
+            return false;
+        }
     }
     return true;
 }
@@ -594,6 +657,10 @@ static ark::ets::EtsString *EtsStdCoreArrayJoinUtf8String(EtsHandle<EtsObjectArr
 {
     ASSERT(actualLength > 0);
     EtsString *outputString = EtsString::AllocateNonInitializedString(resultUtf8Size, true);
+    if (UNLIKELY(outputString == nullptr)) {
+        ASSERT(EtsExecutionContext::GetCurrent()->GetMT()->HasPendingException());
+        return nullptr;
+    }
     uint8_t *dstData = outputString->GetDataMUtf8();
     const size_t sepSize = separatorHandle->GetUtf8Length();
 
@@ -736,8 +803,21 @@ static void ProcessUtf16Element(ElementComputeResult &res, EtsObject *element, P
 static ark::ets::EtsString *EtsStdCoreArrayJoinUtf16(ElementComputeResult &res, EtsHandle<EtsObjectArray> &bufferHandle,
                                                      EtsInt actualLength, EtsHandle<EtsString> &separatorHandle)
 {
-    size_t resultUtf16Size =
-        res.utf16Size + res.utf8Size + res.intCount * MaxChars<EtsLong>() + res.doubleCount * MaxChars<EtsDouble>();
+    // Compute worst-case utf16 size using checked arithmetic so that an overflow cannot shrink the
+    // downstream allocation (PandaVector<EtsChar> buf) and cause a buffer overflow.
+    size_t intChars = 0;
+    size_t doubleChars = 0;
+    size_t resultUtf16Size = 0;
+    if (UNLIKELY(!CheckedMul(res.intCount, MaxChars<EtsLong>(), &intChars) ||
+                 !CheckedMul(res.doubleCount, MaxChars<EtsDouble>(), &doubleChars) ||
+                 !CheckedAdd(res.utf16Size, res.utf8Size, &resultUtf16Size) ||
+                 !CheckedAdd(resultUtf16Size, intChars, &resultUtf16Size) ||
+                 !CheckedAdd(resultUtf16Size, doubleChars, &resultUtf16Size))) {
+        auto *executionCtx = EtsExecutionContext::GetCurrent();
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                          "Array.join: result size overflow");
+        return nullptr;
+    }
     PandaVector<EtsChar> buf(resultUtf16Size);
     auto sepSize = separatorHandle->IsUtf16() ? separatorHandle->GetUtf16Length() : separatorHandle->GetUtf8Length();
     size_t pos = 0;
@@ -761,6 +841,10 @@ static ark::ets::EtsString *EtsStdCoreArrayJoinUtf16(ElementComputeResult &res, 
 extern "C" ark::ets::EtsString *EtsStdCoreArrayJoinInternal(ObjectHeader *buffer, EtsInt actualLength,
                                                             ark::ets::EtsString *separator)
 {
+    if (UNLIKELY(buffer == nullptr || separator == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     EtsExecutionContext *executionCtx = EtsExecutionContext::GetCurrent();
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
 
@@ -787,11 +871,19 @@ extern "C" ark::ets::EtsString *EtsStdCoreArrayJoinInternal(ObjectHeader *buffer
 
 extern "C" EtsObject *EtsStdCoreArrayGetUnsafe(EtsStdCoreArray *array, int32_t index)
 {
+    if (UNLIKELY(array == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     return array->StdCoreArrayGetUnsafe(index);
 }
 
 extern "C" void EtsStdCoreArraySetUnsafe(EtsStdCoreArray *array, int32_t index, EtsObject *value)
 {
+    if (UNLIKELY(array == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     array->StdCoreArraySetUnsafe(index, value);
 }
 

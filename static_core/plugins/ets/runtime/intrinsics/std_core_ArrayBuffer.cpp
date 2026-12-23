@@ -100,6 +100,10 @@ static PandaVector<uint8_t> ConvertEtsStringToBytes(EtsString *strObj, EtsString
 /// @brief Calculates byte length of string when encoded
 extern "C" EtsInt EtsStringBytesLength(EtsString *strObj, EtsString *encodingObj)
 {
+    if (UNLIKELY(strObj == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     EtsExecutionContext *executionCtx = EtsExecutionContext::GetCurrent();
     auto ctx = Runtime::GetCurrent()->GetLanguageContext(panda_file::SourceLang::ETS);
     PandaVector<uint8_t> strBuf;
@@ -119,6 +123,10 @@ extern "C" EtsInt EtsStringBytesLength(EtsString *strObj, EtsString *encodingObj
 /// @brief Creates ArrayBuffer from encoded string
 extern "C" EtsStdCoreArrayBuffer *EtsArrayBufferFromEncodedString(EtsString *strObj, EtsString *encodingObj)
 {
+    if (UNLIKELY(strObj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     EtsExecutionContext *executionCtx = EtsExecutionContext::GetCurrent();
     LanguageContext ctx = Runtime::GetCurrent()->GetLanguageContext(panda_file::SourceLang::ETS);
     PandaVector<uint8_t> bytes = ConvertEtsStringToBytes(strObj, encodingObj, executionCtx, ctx);
@@ -136,22 +144,38 @@ extern "C" EtsStdCoreArrayBuffer *EtsArrayBufferFromEncodedString(EtsString *str
 extern "C" void EtsStdCoreArrayBufferSetValues(EtsStdCoreArrayBuffer *arrayBuffer, EtsStdCoreArrayBuffer *other,
                                                EtsInt begin)
 {
+    if (UNLIKELY(arrayBuffer == nullptr) || UNLIKELY(other == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     arrayBuffer->SetValues(other, begin);
 }
 
 extern "C" EtsByte EtsStdCoreArrayBufferAt(EtsStdCoreArrayBuffer *arrayBuffer, EtsInt pos)
 {
+    if (UNLIKELY(arrayBuffer == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return arrayBuffer->At(pos);
 }
 
 extern "C" void EtsStdCoreArrayBufferSet(EtsStdCoreArrayBuffer *arrayBuffer, EtsInt pos, EtsByte val)
 {
+    if (UNLIKELY(arrayBuffer == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     arrayBuffer->Set(pos, val);
 }
 
 extern "C" ObjectHeader *EtsStdCoreArrayBufferAllocateNonMovable(EtsInt length)
 {
-    return EtsStdCoreArrayBuffer::AllocateNonMovableArray(length)->GetCoreType();
+    auto *array = EtsStdCoreArrayBuffer::AllocateNonMovableArray(length);
+    if (UNLIKELY(array == nullptr)) {
+        return nullptr;
+    }
+    return array->GetCoreType();
 }
 
 extern "C" EtsLong EtsStdCoreArrayBufferGetAddress(ObjectHeader *byteArray)

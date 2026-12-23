@@ -19,6 +19,10 @@ namespace ark::ets::intrinsics {
 
 extern "C" EtsBoolean IsLiteralInitializedInterfaceImpl(EtsObject *target)
 {
+    if (target == nullptr) {
+        ThrowNullPointerException();
+        return ToEtsBoolean(false);
+    }
     return helpers::IsLiteralInitializedInterface(target);
 }
 
@@ -32,12 +36,15 @@ extern "C" EtsBoolean IsFuncObjAsyncImpl(EtsObject *target)
     }
 
     auto *runtimeClass = target->GetClass()->GetRuntimeClass();
-    const panda_file::File &pf = *runtimeClass->GetPandaFile();
-    panda_file::ClassDataAccessor cda(pf, runtimeClass->GetFileId());
+    const panda_file::File *pf = runtimeClass->GetPandaFile();
+    if (pf == nullptr) {
+        return ToEtsBoolean(false);
+    }
+    panda_file::ClassDataAccessor cda(*pf, runtimeClass->GetFileId());
     bool result = false;
     cda.EnumerateAnnotations([&pf, &result](panda_file::File::EntityId annId) {
-        panda_file::AnnotationDataAccessor ada(pf, annId);
-        const char *className = utf::Mutf8AsCString(pf.GetStringData(ada.GetClassId()).data);
+        panda_file::AnnotationDataAccessor ada(*pf, annId);
+        const char *className = utf::Mutf8AsCString(pf->GetStringData(ada.GetClassId()).data);
         if (className == ANNO_NAME) {
             result = true;
             return;

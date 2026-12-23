@@ -61,11 +61,6 @@ private:
     bool SerializeJSONString(EtsHandle<EtsObject> &value);
     bool DealSpecialCharacter(uint8_t ch);
 
-    bool SerializeJSONBoxedBoolean(EtsHandle<EtsObject> &value);
-    bool SerializeJSONBoxedDouble(EtsHandle<EtsObject> &value);
-    bool SerializeJSONBoxedFloat(EtsHandle<EtsObject> &value);
-    bool SerializeJSONBoxedLong(EtsHandle<EtsObject> &value);
-
     template <typename T>
     bool SerializeJSONBoxedPrimitiveNoCache(EtsHandle<EtsObject> &value);
 

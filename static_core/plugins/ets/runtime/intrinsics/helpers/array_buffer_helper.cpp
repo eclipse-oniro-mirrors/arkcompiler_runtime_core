@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cctype>
+#include <limits>
 
 #include "plugins/ets/runtime/types/ets_arraybuffer.h"
 
@@ -308,7 +309,10 @@ PandaString ConvertUtf8Encoding(const PandaVector<uint8_t> &bytes)
 PandaString ConvertUtf16Encoding(const PandaVector<uint8_t> &bytes)
 {
     PandaString output;
-    for (size_t i = 0; i < bytes.size(); i += K_UTF16_BYTES_PER_CHAR) {
+    // Guard against odd-length input: a well-formed UTF-16 byte stream has an even
+    // number of bytes. If the trailing byte is unpaired, stop before reading past
+    // the end of `bytes` (previous code read bytes[i + 1] out of bounds).
+    for (size_t i = 0; i + 1 < bytes.size(); i += K_UTF16_BYTES_PER_CHAR) {
         uint16_t ch = static_cast<uint16_t>(bytes[i]) |
                       static_cast<uint16_t>(static_cast<uint16_t>(bytes[i + 1]) << K_HIGH_BYTE_SHIFT);
         output.push_back(static_cast<char>(ch));
@@ -390,7 +394,15 @@ static void Utf16ToUTF8Bytes(PandaVector<uint8_t> &bytes, uint32_t codePoint)
 
 static bool HasEnoughBytes(size_t currentIndex, size_t requiredLength, size_t inputSize)
 {
-    return (currentIndex + requiredLength) <= inputSize;
+    // Guard against `currentIndex + requiredLength` wrapping around size_t, which would make the
+    // bounds check silently succeed and allow an out-of-bounds read.
+    if (requiredLength > inputSize || currentIndex > inputSize - requiredLength) {
+        return false;
+    }
+    // `requiredLength` counts the bytes AFTER `currentIndex` (e.g. 3 trailing bytes of a 4-byte UTF-8
+    // sequence), so the highest index accessed is `currentIndex + requiredLength`. Valid indices are
+    // `0..inputSize-1`, hence the strict `<` (using `<=` would allow reading `input[inputSize]`).
+    return (currentIndex + requiredLength) < inputSize;
 }
 
 static bool ProcessOneByte(unsigned char firstByte, uint32_t &outCodePoint, size_t &outUtf8Length)
@@ -546,16 +558,16 @@ PandaString FoundInputHex(const PandaString &input, bool &error)
 Result<PandaVector<uint8_t>> ConvertHexToBytes(const PandaString &input)
 {
     PandaVector<uint8_t> bytes;
-    unsigned int arrSize = input.size();
-    // 2 : means a half length of hex str's size
-    for (size_t i = 0; i < arrSize / 2; i++) {
-        // 2 : offset is i * 2, i * 2 + 1
-        std::string hexStrTmp = {input[i * 2], input[i * 2 + 1]};
-        // 2 : offset is i * 2, i * 2 + 1
-        if (!IsSymbolHex(input[i * 2]) || !IsSymbolHex(input[i * 2 + 1])) {
+    size_t arrSize = input.size();
+    // Each hex byte is encoded as a 2-character pair; iterate over pairs.
+    for (size_t i = 0; i < arrSize / K_HEX_PAIR_SIZE; i++) {
+        size_t pairBase = i * K_HEX_PAIR_SIZE;
+        std::string hexStrTmp = {input[pairBase], input[pairBase + 1]};
+        // Match Node.js Buffer.from(string, 'hex') semantics: truncate at the first non-hex character
+        // and return the successfully-parsed prefix (documented as "data truncation" in the Node.js spec).
+        if (!IsSymbolHex(input[pairBase]) || !IsSymbolHex(input[pairBase + 1])) {
             break;
         }
-        // 16 : the base is 16
         auto value = stoi(hexStrTmp, nullptr, HEX_BASE);
         bytes.push_back(static_cast<uint8_t>(value));
     }
@@ -587,15 +599,26 @@ Result<PandaVector<uint8_t>> ConvertStringToBytes(const PandaString &input, std:
 
 Result<int32_t> CalculateStringBytesLength(std::string_view input, std::string_view encoding)
 {
-    const int32_t kUtf16Multiplier = 2;
-    const int32_t kHexDivisor = 2;
+    constexpr int32_t K_UTF16_MULTIPLIER = 2;
+    constexpr int32_t K_HEX_DIVISOR = 2;
+    // input.size() is size_t and the result must fit in int32_t (EtsInt). Reject results that would
+    // overflow int32_t instead of silently truncating them, which would otherwise make the returned
+    // byte length wrong (potentially negative) and mis-size the downstream ArrayBuffer allocation.
+    constexpr auto K_INT32_MAX = static_cast<size_t>(std::numeric_limits<int32_t>::max());
     if (std::find(K_SINGLE_BYTE_ENCODINGS.begin(), K_SINGLE_BYTE_ENCODINGS.end(), encoding) !=
         K_SINGLE_BYTE_ENCODINGS.end()) {
+        if (input.size() > K_INT32_MAX) {
+            return Err<PandaString>(PandaString("Encoded byte length exceeds int32 range"));
+        }
         return static_cast<int32_t>(input.size());
     }
     if (std::find(K_DOUBLE_BYTE_ENCODINGS.begin(), K_DOUBLE_BYTE_ENCODINGS.end(), encoding) !=
         K_DOUBLE_BYTE_ENCODINGS.end()) {
-        return static_cast<int32_t>(input.size() * kUtf16Multiplier);
+        // Guard both the multiplication (size_t wrap-around) and the int32_t narrowing cast.
+        if (input.size() > K_INT32_MAX / static_cast<size_t>(K_UTF16_MULTIPLIER)) {
+            return Err<PandaString>(PandaString("Encoded byte length exceeds int32 range"));
+        }
+        return static_cast<int32_t>(input.size() * static_cast<size_t>(K_UTF16_MULTIPLIER));
     }
     if (encoding == "base64" || encoding == "base64url") {
         size_t len = input.size();
@@ -604,19 +627,29 @@ Result<int32_t> CalculateStringBytesLength(std::string_view input, std::string_v
         if ((pad != 0U) && len > 1 && input[len - offsetTwo] == '=') {
             ++pad;
         }
+        // Guard `len * 3` against size_t wrap-around before dividing.
+        if (len > static_cast<size_t>(-1) / 3U) {
+            return Err<PandaString>(PandaString("Encoded byte length exceeds size_t range"));
+        }
         size_t threeLength = len * 3;
         size_t s = threeLength / base64::K_BASE64_BLOCK_SIZE;
         if (s < pad) {
             return Err<PandaString>(PandaString("Invalid base64 string: ") + PandaString(input));
         }
         size_t size = s - pad;
+        if (size > K_INT32_MAX) {
+            return Err<PandaString>(PandaString("Encoded byte length exceeds int32 range"));
+        }
         return static_cast<int32_t>(size);
     }
     if (encoding == "hex") {
-        if (input.size() % kHexDivisor != 0) {
+        if (input.size() % K_HEX_DIVISOR != 0) {
             return Err<PandaString>(PandaString("Hex string must have an even length"));
         }
-        return static_cast<int32_t>(input.size() / kHexDivisor);
+        if (input.size() / static_cast<size_t>(K_HEX_DIVISOR) > K_INT32_MAX) {
+            return Err<PandaString>(PandaString("Encoded byte length exceeds int32 range"));
+        }
+        return static_cast<int32_t>(input.size() / K_HEX_DIVISOR);
     }
     return Err<PandaString>(PandaString("Unsupported encoding: ") + PandaString(encoding));
 }

@@ -35,23 +35,41 @@ namespace {
 
 double ParseFloat(EtsString *s, const uint32_t flags)
 {
+    if (UNLIKELY(s == nullptr)) {
+        ThrowNullPointerException();
+        return 0.0;
+    }
     PandaVector<uint8_t> tree8Buf;
     PandaVector<uint16_t> tree16Buf;
 
     if (UNLIKELY(s->IsUtf16())) {
-        size_t len = s->IsTreeString()
-                         ? utf::Utf16ToUtf8Size(s->GetTreeStringDataUtf16(tree16Buf), s->GetUtf16Length()) - 1
-                         : utf::Utf16ToUtf8Size(s->GetDataUtf16(), s->GetUtf16Length()) - 1;
+        // Capture the UTF-16 source pointer once and reuse it for both size estimation and
+        // conversion. `GetTreeStringDataUtf16(tree16Buf)` may return the string's inline storage
+        // (flat tree / sliced / line strings) WITHOUT populating `tree16Buf`; using `tree16Buf.data()`
+        // as the conversion source in that case would read an empty buffer. Match the pattern in
+        // std_core_Type.cpp:346 (capture pointer, reuse it).
+        uint16_t *utf16Data = s->IsTreeString() ? s->GetTreeStringDataUtf16(tree16Buf) : s->GetDataUtf16();
+        size_t utf8Size = utf::Utf16ToUtf8Size(utf16Data, s->GetUtf16Length());
+        // Utf16ToUtf8Size counts the terminating NUL byte; drop it, but never underflow size_t.
+        size_t len = utf8Size > 0 ? utf8Size - 1 : 0;
         PandaVector<uint8_t> buf(len);
-        len = s->IsTreeString() ? utf::ConvertRegionUtf16ToUtf8(tree16Buf.data(), buf.data(), s->GetLength(), len, 0)
-                                : utf::ConvertRegionUtf16ToUtf8(s->GetDataUtf16(), buf.data(), s->GetLength(), len, 0);
+        if (UNLIKELY(len > 0 && buf.data() == nullptr)) {
+            auto *executionCtx = EtsExecutionContext::GetCurrent();
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError,
+                              "ParseFloat: buffer allocation failed");
+            return helpers::NAN_VALUE;
+        }
+        len = utf::ConvertRegionUtf16ToUtf8(utf16Data, buf.data(), s->GetLength(), len, 0);
 
         Span<uint8_t> str = Span<uint8_t>(buf.data(), len);
         return helpers::StringToDouble(str.begin(), str.end(), 0, flags);
     }
 
-    Span<uint8_t> str = s->IsTreeString() ? Span<uint8_t>(s->GetTreeStringDataMUtf8(tree8Buf), s->GetMUtf8Length() - 1)
-                                          : Span<uint8_t>(s->GetDataMUtf8(), s->GetMUtf8Length() - 1);
+    size_t mUtf8Len = s->GetMUtf8Length();
+    // GetMUtf8Length counts the terminating NUL byte; drop it, but never underflow size_t.
+    size_t mUtf8ContentSize = mUtf8Len > 0 ? mUtf8Len - 1 : 0;
+    Span<uint8_t> str = s->IsTreeString() ? Span<uint8_t>(s->GetTreeStringDataMUtf8(tree8Buf), mUtf8ContentSize)
+                                          : Span<uint8_t>(s->GetDataMUtf8(), mUtf8ContentSize);
     return helpers::StringToDouble(str.begin(), str.end(), 0, flags);
 }
 
@@ -78,6 +96,10 @@ double StdCoreDoubleParseFloat(EtsString *s)
 
 double StdCoreDoubleParseInt(EtsString *str, int32_t radix)
 {
+    if (UNLIKELY(str == nullptr)) {
+        ThrowNullPointerException();
+        return 0.0;
+    }
     auto ps = str->GetMutf8();
     auto start = reinterpret_cast<const uint8_t *>(ps.c_str());
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
@@ -87,6 +109,10 @@ double StdCoreDoubleParseInt(EtsString *str, int32_t radix)
 
 EtsString *StdCoreDoubleToExponential(ObjectHeader *obj, double d)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     EtsDouble objValue = EtsBoxPrimitive<EtsDouble>::Unbox(EtsObject::FromCoreType(obj));
     // If x is NaN, return the String "NaN".
     if (std::isnan(objValue)) {
@@ -119,6 +145,10 @@ EtsString *StdCoreDoubleToExponential(ObjectHeader *obj, double d)
 
 EtsString *StdCoreDoubleToExponentialWithNoDigit(ObjectHeader *obj)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     EtsDouble objValue = EtsBoxPrimitive<EtsDouble>::Unbox(EtsObject::FromCoreType(obj));
     // If x is NaN, return the String "NaN".
     if (std::isnan(objValue)) {
@@ -163,6 +193,10 @@ EtsString *StdCoreDoubleToExponentialWithNoDigit(ObjectHeader *obj)
 
 EtsString *StdCoreDoubleToPrecision(ObjectHeader *obj, double d)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     EtsDouble objValue = EtsBoxPrimitive<EtsDouble>::Unbox(EtsObject::FromCoreType(obj));
     // If x is NaN, return the String "NaN".
     if (std::isnan(objValue)) {
@@ -195,6 +229,10 @@ EtsString *StdCoreDoubleToPrecision(ObjectHeader *obj, double d)
 
 EtsString *StdCoreDoubleToFixed(ObjectHeader *obj, double d)
 {
+    if (UNLIKELY(obj == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     // truncate the arg val
     double digitAbs = std::isnan(d) ? 0 : d;
     digitAbs = std::abs((digitAbs >= 0) ? std::floor(digitAbs) : std::ceil(digitAbs));

@@ -25,12 +25,21 @@ namespace ark::ets::intrinsics {
 static std::optional<Span<Class *>> CheckAndTransformInterfaces(EtsObjectArray *interfaces,
                                                                 InternalAllocatorPtr allocator)
 {
+    if (UNLIKELY(interfaces == nullptr)) {
+        ThrowNullPointerException();
+        return std::nullopt;
+    }
     Span<Class *> proxyInterfaces;
 
     uint32_t intfNum = interfaces->GetLength();
     if (intfNum > 0) {
         auto *data = allocator->AllocArray<Class *>(intfNum);
-        ASSERT(data != nullptr);
+        if (UNLIKELY(data == nullptr)) {
+            ThrowEtsException(EtsExecutionContext::GetCurrent(),
+                              PlatformTypes(EtsExecutionContext::GetCurrent())->coreOutOfMemoryError,
+                              "proxy interface array allocation failed");
+            return std::nullopt;
+        }
         proxyInterfaces = Span(data, intfNum);
         for (uint32_t idx = 0; idx < intfNum; ++idx) {
             EtsObject *iface = interfaces->Get(idx);
@@ -54,11 +63,10 @@ static std::optional<Span<Class *>> CheckAndTransformInterfaces(EtsObjectArray *
 
 extern "C" EtsClass *ReflectProxyGenerateProxy(EtsRuntimeLinker *linker, EtsString *name, ObjectHeader *interfaces)
 {
-    if (UNLIKELY(linker == nullptr || interfaces == nullptr)) {
+    if (UNLIKELY(linker == nullptr || interfaces == nullptr || name == nullptr)) {
         ThrowNullPointerException();
         return nullptr;
     }
-    ASSERT(name != nullptr);
 
     auto *executionCtx = EtsExecutionContext::GetCurrent();
     ASSERT(executionCtx != nullptr);
@@ -95,9 +103,12 @@ extern "C" EtsClass *ReflectProxyGenerateProxy(EtsRuntimeLinker *linker, EtsStri
         descriptorMutf8, true, PROXY_CLASS_ACCESS_FLAGS, Span<Field>(), baseProxyClass, *proxyInterfaces, linkerCtx,
         classLinkerExt->GetErrorHandler());
     if (UNLIKELY(proxyClass == nullptr)) {
+        // BuildProxyClass -> InterfaceProxyBuilder::Build -> CleanupClassInfo already freed
+        // `proxyInterfaces->data()` on every failure path (class_linker.cpp CleanupClassInfo frees
+        // `interfaces.data()`). Freeing it again here would be a double-free; only assert the pending
+        // exception and bail out.
         ASSERT(executionCtx->GetMT()->HasPendingException());
         LOG(INFO, ETS) << "Can't build proxy class " << nameH->GetMutf8();
-        internalAllocator->Free(proxyInterfaces->data());
         return nullptr;
     }
 
@@ -113,7 +124,10 @@ extern "C" EtsClass *ReflectProxyGenerateProxy(EtsRuntimeLinker *linker, EtsStri
 
 extern "C" EtsBoolean ReflectProxyHasProxyFlag(EtsClass *klass)
 {
-    ASSERT(klass != nullptr);
+    if (UNLIKELY(klass == nullptr)) {
+        ThrowNullPointerException();
+        return ToEtsBoolean(false);
+    }
     return ToEtsBoolean(klass->GetRuntimeClass()->IsProxy());
 }
 

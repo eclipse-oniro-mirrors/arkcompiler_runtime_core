@@ -38,13 +38,23 @@ static EtsField *EtsFieldFromRaw(EtsLong raw)
 
 extern "C" EtsString *ReflectFieldGetNameInternal(EtsLong etsFieldPtr)
 {
-    return ManglingUtils::GetDisplayNameStringFromField(EtsFieldFromRaw(etsFieldPtr));
+    auto *field = EtsFieldFromRaw(etsFieldPtr);
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    return ManglingUtils::GetDisplayNameStringFromField(field);
 }
 
 extern "C" EtsClass *ReflectFieldGetTypeInternal(EtsLong etsFieldPtr)
 {
+    auto *field = EtsFieldFromRaw(etsFieldPtr);
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     // do not expose primitive types and string types except std.sore.String
-    auto fieldType = EtsFieldFromRaw(etsFieldPtr)->GetType();
+    auto fieldType = field->GetType();
     if (fieldType == nullptr) {
         ASSERT(EtsExecutionContext::GetCurrent()->GetMT()->HasPendingException());
         return nullptr;

@@ -67,14 +67,27 @@ static void StdCoreCopyTo(coretypes::Array *src, coretypes::Array *dst, int32_t 
 
 extern "C" ObjectHeader *StdCoreAllocGenericArray(EtsInt len, EtsObject *sample)
 {
+    auto *executionCtx = EtsExecutionContext::GetCurrent();
+    if (UNLIKELY(len < 0)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreRangeError, "array length is negative");
+        return nullptr;
+    }
     EtsClass *klass;
     if (sample != nullptr) {
         klass = sample->GetClass()->GetComponentType();
+        if (UNLIKELY(klass == nullptr)) {
+            ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError,
+                              "sample is not an array instance");
+            return nullptr;
+        }
     } else {
         klass = PandaEtsVM::GetCurrent()->GetClassLinker()->GetClassRoot(EtsClassRoot::OBJECT);
     }
-    auto *array = EtsObjectArray::Create(klass, len);
-    ASSERT(array != nullptr);
+    auto *array = EtsObjectArray::Create(klass, static_cast<uint32_t>(len));
+    if (UNLIKELY(array == nullptr)) {
+        ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreOutOfMemoryError, "array allocation failed");
+        return nullptr;
+    }
     return array->GetCoreType();
 }
 
@@ -345,6 +358,10 @@ extern "C" void StdCoreObjectFastCopyToUncheckedWithBarriers(EtsCharArray *src, 
 extern "C" void CompilerMemmoveUnchecked(ark::ObjectHeader *src, ark::ObjectHeader *dst, int32_t dstStart,
                                          int32_t srcStart, int32_t srcEnd)
 {
+    if (UNLIKELY(src == nullptr || dst == nullptr)) {
+        ThrowNullPointerException();
+        return;
+    }
     auto *srcArr = EtsCharArray::FromEtsObject(EtsObject::FromCoreType(src));
     auto *dstArr = EtsCharArray::FromEtsObject(EtsObject::FromCoreType(dst));
     StdCoreCopyToForObjects<true, false>(srcArr, dstArr, dstStart, srcStart, srcEnd);

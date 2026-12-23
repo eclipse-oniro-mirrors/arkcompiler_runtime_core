@@ -51,13 +51,21 @@ namespace ark::ets::intrinsics {
  */
 static EtsMethod *EtsMethodFromRaw(EtsLong raw)
 {
+    if (raw == 0) {
+        return nullptr;
+    }
     return reinterpret_cast<EtsMethod *>(ark::hotreload::RedirectMethod(reinterpret_cast<Method *>(raw)));
 }
 
 // Utility functions
 extern "C" EtsClass *ReflectMethodGetReturnTypeImpl(EtsLong etsMethodPtr)
 {
-    auto *retCls = EtsMethodFromRaw(etsMethodPtr)->ResolveReturnType();
+    auto *method = EtsMethodFromRaw(etsMethodPtr);
+    if (UNLIKELY(method == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
+    auto *retCls = method->ResolveReturnType();
     if (UNLIKELY(retCls == nullptr)) {
         ASSERT(EtsExecutionContext::GetCurrent()->GetMT()->HasPendingException());
         return nullptr;
@@ -100,17 +108,26 @@ extern "C" EtsClass *ReflectMethodGetParameterTypeByIdxImpl(EtsLong etsFunctionP
 extern "C" EtsInt ReflectMethodGetParametersNumImpl(EtsLong etsFunctionPtr)
 {
     auto *function = EtsMethodFromRaw(etsFunctionPtr);
-    ASSERT(function != nullptr);
+    if (UNLIKELY(function == nullptr)) {
+        ThrowNullPointerException();
+        return 0;
+    }
     return function->GetParametersNum();
 }
 
 extern "C" ObjectHeader *ReflectMethodGetParameterTypesImpl(EtsLong etsFunctionPtr)
 {
     auto *executionCtx = EtsExecutionContext::GetCurrent();
-    ASSERT(executionCtx != nullptr);
+    if (UNLIKELY(executionCtx == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
 
     auto *function = EtsMethodFromRaw(etsFunctionPtr);
-    ASSERT(function != nullptr);
+    if (UNLIKELY(function == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto numParams = function->GetParametersNum();
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
     EtsHandle<EtsObjectArray> arrayH(executionCtx,
@@ -119,7 +136,6 @@ extern "C" ObjectHeader *ReflectMethodGetParameterTypesImpl(EtsLong etsFunctionP
         ASSERT(executionCtx->GetMT()->HasPendingException());
         return nullptr;
     }
-    ASSERT(arrayH.GetPtr() != nullptr);
 
     for (uint32_t idx = 0; idx < numParams; ++idx) {
         // 0 is recevier type
@@ -130,6 +146,10 @@ extern "C" ObjectHeader *ReflectMethodGetParameterTypesImpl(EtsLong etsFunctionP
             return nullptr;
         }
         auto *resolvedParameterType = argType->ResolvePublicClass();
+        if (UNLIKELY(resolvedParameterType == nullptr)) {
+            ASSERT(executionCtx->GetMT()->HasPendingException());
+            return nullptr;
+        }
 
         arrayH->Set(idx, resolvedParameterType->AsObject());
     }
@@ -140,6 +160,10 @@ extern "C" ObjectHeader *ReflectMethodGetParameterTypesImpl(EtsLong etsFunctionP
 extern "C" EtsString *ReflectMethodGetNameInternal(EtsLong etsMethodPtr)
 {
     auto *method = EtsMethodFromRaw(etsMethodPtr);
+    if (UNLIKELY(method == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     EtsString *name;
     if (method->IsInstanceConstructor()) {
         name = EtsString::CreateFromMUtf8(CONSTRUCTOR_NAME);
@@ -148,20 +172,28 @@ extern "C" EtsString *ReflectMethodGetNameInternal(EtsLong etsMethodPtr)
     }
     if (UNLIKELY(name == nullptr)) {
         [[maybe_unused]] auto *executionCtx = EtsExecutionContext::GetCurrent();
-        ASSERT(executionCtx != nullptr);
+        if (UNLIKELY(executionCtx == nullptr)) {
+            ThrowNullPointerException();
+            return nullptr;
+        }
         ASSERT(executionCtx->GetMT()->HasPendingException());
         return nullptr;
     }
-    ASSERT(name != nullptr);
     return name;
 }
 
 extern "C" EtsObject *ReflectMethodCreateInstanceInternal(EtsReflectMethod *thisConstructor, ObjectHeader *argsArr)
 {
-    ASSERT(thisConstructor != nullptr);
+    if (UNLIKELY(thisConstructor == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
 
     auto *executionCtx = EtsExecutionContext::GetCurrent();
-    ASSERT(executionCtx != nullptr);
+    if (UNLIKELY(executionCtx == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
 
     [[maybe_unused]] EtsHandleScope scope(executionCtx);
 
@@ -169,6 +201,10 @@ extern "C" EtsObject *ReflectMethodCreateInstanceInternal(EtsReflectMethod *this
     EtsHandle thisConstructorH(executionCtx, thisConstructor);
 
     auto *constructor = thisConstructor->GetEtsMethod();
+    if (UNLIKELY(constructor == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     ASSERT(constructor->IsInstanceConstructor());
 
     EtsHandle objToCreateH(executionCtx, EtsObject::Create(constructor->GetClass()));
@@ -197,9 +233,15 @@ extern "C" EtsObject *ReflectMethodInvokeInternal(ark::ObjectHeader *thisMethod,
     EtsHandle args(executionCtx, EtsObjectArray::FromCoreType(argsArr));
 
     auto *reflectMethod = EtsReflectMethod::FromEtsObject(EtsObject::FromCoreType(thisMethod));
-    ASSERT(reflectMethod != nullptr);
+    if (UNLIKELY(reflectMethod == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
     auto *method = reflectMethod->GetEtsMethod();
-    ASSERT(method != nullptr);
+    if (UNLIKELY(method == nullptr)) {
+        ThrowNullPointerException();
+        return nullptr;
+    }
 
     const auto instanceFlag = static_cast<uint8_t>(!method->IsStatic());
     // Step 1: Handle thisObj validation for instance methods

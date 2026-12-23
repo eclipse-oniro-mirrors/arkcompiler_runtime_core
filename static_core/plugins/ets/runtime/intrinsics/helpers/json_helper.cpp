@@ -37,9 +37,12 @@ bool JSONStringifier::AppendJSONString(EtsHandle<EtsObject> &value, bool hasCont
     if (hasContent) {
         buffer_ += ",";
     }
-    buffer_ += "\"";
-    buffer_ += key_;
-    buffer_ += "\":";
+    // Route `key_` through the same escape path as string values (AppendUtf8ToQuotedString ->
+    // DealSpecialCharacter). Inserting `key_` raw between quotes would emit malformed JSON for a record
+    // key or field name containing `"`, `\`, or control characters.
+    Span<const uint8_t> keySpan(reinterpret_cast<const uint8_t *>(key_.data()), key_.size());
+    AppendUtf8ToQuotedString(keySpan);
+    buffer_ += ":";
     return SerializeObject(value);
 }
 
@@ -49,9 +52,10 @@ void JSONStringifier::AppendJSONPrimitive(const PandaString &value, bool hasCont
         buffer_ += ",";
     }
 
-    buffer_ += "\"";
-    buffer_ += key_;
-    buffer_ += "\":";
+    // See AppendJSONString: escape `key_` instead of emitting it raw between quotes.
+    Span<const uint8_t> keySpan(reinterpret_cast<const uint8_t *>(key_.data()), key_.size());
+    AppendUtf8ToQuotedString(keySpan);
+    buffer_ += ":";
 
     if ((value == "NaN") || (value == "Infinity") || (value == "-Infinity")) {
         buffer_ += "null";
@@ -279,53 +283,6 @@ bool JSONStringifier::SerializeJSONString(EtsHandle<EtsObject> &value)
     return true;
 }
 
-bool JSONStringifier::SerializeJSONBoxedBoolean(EtsHandle<EtsObject> &value)
-{
-    auto val = EtsBoxPrimitive<EtsBoolean>::Unbox(value.GetPtr());
-    if (val == 0) {
-        buffer_ += "false";
-    } else {
-        buffer_ += "true";
-    }
-    return true;
-}
-
-bool JSONStringifier::SerializeJSONBoxedDouble(EtsHandle<EtsObject> &value)
-{
-    auto val = EtsBoxPrimitive<EtsDouble>::Unbox(value.GetPtr());
-    PandaString v = StdCoreDoubleToString(val, helpers::DECIMAL)->GetMutf8();
-    if ((v == "NaN") || (v == "Infinity") || (v == "-Infinity")) {
-        buffer_ += "null";
-    } else {
-        buffer_ += v;
-    }
-    return true;
-}
-
-bool JSONStringifier::SerializeJSONBoxedFloat(EtsHandle<EtsObject> &value)
-{
-    auto val = EtsBoxPrimitive<EtsFloat>::Unbox(value.GetPtr());
-    PandaString v = StdCoreFloatToString(val, helpers::DECIMAL)->GetMutf8();
-    if ((v == "NaN") || (v == "Infinity") || (v == "-Infinity")) {
-        buffer_ += "null";
-    } else {
-        buffer_ += v;
-    }
-    return true;
-}
-
-bool JSONStringifier::SerializeJSONBoxedLong(EtsHandle<EtsObject> &value)
-{
-    auto val = EtsBoxPrimitive<EtsLong>::Unbox(value.GetPtr());
-    PandaString v = StdCoreToStringLong(val)->GetMutf8();
-    if ((v == "NaN") || (v == "Infinity") || (v == "-Infinity")) {
-        buffer_ += "null";
-    } else {
-        buffer_ += v;
-    }
-    return true;
-}
-
 template <typename T>
 bool JSONStringifier::SerializeJSONBoxedPrimitiveNoCache(EtsHandle<EtsObject> &value)
 {
@@ -352,34 +309,36 @@ bool JSONStringifier::SerializeJSONNullValue()
     return true;
 }
 
+/**
+ * @brief Format a number-to-string result for JSON, mapping non-finite values (NaN/Infinity/-Infinity)
+ *        to "null" per JSON spec. Returns an empty PandaString on OOM (pending exception already set).
+ */
+static PandaString FormatFiniteString(EtsString *str)
+{
+    if (UNLIKELY(str == nullptr)) {
+        ASSERT(EtsExecutionContext::GetCurrent()->GetMT()->HasPendingException());
+        return PandaString();
+    }
+    auto v = str->GetMutf8();
+    if ((v == "NaN") || (v == "Infinity") || (v == "-Infinity")) {
+        return "null";
+    }
+    return v;
+}
+
 template <typename T>
 PandaString JSONStringifier::HandleNumeric(EtsHandle<EtsObject> &value)
 {
     PandaString result;
     if constexpr (std::is_same_v<T, EtsDouble>) {
         auto val = EtsBoxPrimitive<EtsDouble>::FromCoreType(value.GetPtr())->GetValue();
-        auto v = StdCoreDoubleToString(val, helpers::DECIMAL)->GetMutf8();
-        if ((v == "NaN") || (v == "Infinity") || (v == "-Infinity")) {
-            result = "null";
-        } else {
-            result = v;
-        }
+        result = FormatFiniteString(StdCoreDoubleToString(val, helpers::DECIMAL));
     } else if constexpr (std::is_same_v<T, EtsFloat>) {
         auto val = EtsBoxPrimitive<EtsFloat>::FromCoreType(value.GetPtr())->GetValue();
-        auto v = StdCoreFloatToString(val, helpers::DECIMAL)->GetMutf8();
-        if ((v == "NaN") || (v == "Infinity") || (v == "-Infinity")) {
-            result = "null";
-        } else {
-            result = v;
-        }
+        result = FormatFiniteString(StdCoreFloatToString(val, helpers::DECIMAL));
     } else if constexpr (std::is_same_v<T, EtsLong>) {
         auto val = EtsBoxPrimitive<EtsLong>::FromCoreType(value.GetPtr())->GetValue();
-        auto v = StdCoreToStringLong(val)->GetMutf8();
-        if ((v == "NaN") || (v == "Infinity") || (v == "-Infinity")) {
-            result = "null";
-        } else {
-            result = v;
-        }
+        result = FormatFiniteString(StdCoreToStringLong(val));
     } else if constexpr (std::is_same<T, EtsBoolean>()) {
         auto val = EtsBoxPrimitive<EtsBoolean>::FromCoreType(value.GetPtr())->GetValue();
         result = val == 0 ? "false" : "true";
@@ -483,14 +442,29 @@ void JSONStringifier::PopValue(EtsHandle<EtsObject> &value)
 
 PandaString JSONStringifier::ResolveDisplayName(const EtsField *field)
 {
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return PandaString();
+    }
     auto fieldNameData = field->GetCoreType()->GetName();
-    auto fieldNameLength = fieldNameData.utf16Length;
-    std::string_view fieldName(utf::Mutf8AsCString(fieldNameData.data), fieldNameLength);
-    return PandaString(reinterpret_cast<const char *>(fieldNameData.data), fieldNameLength);
+    // `utf16Length` is the UTF-16 code-unit count, NOT the MUTF-8 byte length. Using it as the byte
+    // count (the previous `PandaString(data, fieldNameLength)` form) truncates non-ASCII field names.
+    // Resolve through EtsString (same as EtsField::GetNameString) to get a correctly-sized MUTF-8
+    // PandaString; this also drops the dead `std::string_view fieldName` that was never read.
+    EtsString *fieldNameStr = EtsString::Resolve(fieldNameData.data, fieldNameData.utf16Length);
+    if (UNLIKELY(fieldNameStr == nullptr)) {
+        ASSERT(EtsExecutionContext::GetCurrent()->GetMT()->HasPendingException());
+        return PandaString();
+    }
+    return fieldNameStr->GetMutf8();
 }
 
 bool JSONStringifier::CheckUnsupportedAnnotation(EtsField *field)
 {
+    if (UNLIKELY(field == nullptr)) {
+        ThrowNullPointerException();
+        return false;
+    }
     auto *runtimeClass = field->GetDeclaringClass()->GetRuntimeClass();
     const panda_file::File &pf = *runtimeClass->GetPandaFile();
     panda_file::FieldDataAccessor fda(pf, field->GetRuntimeField()->GetFileId());
@@ -627,7 +601,11 @@ bool JSONStringifier::SerializeObject(EtsHandle<EtsObject> &value)
             executionCtx->GetMT()->ManagedCodeBegin();
         } else if (value->IsInstanceOf(platformTypes->coreJsonReplacer)) {
             auto *jsonReplacerMethod = valueCls->GetInstanceMethod("jsonReplacer", nullptr);
-            ASSERT(jsonReplacerMethod != nullptr);
+            if (UNLIKELY(jsonReplacerMethod == nullptr)) {
+                ThrowEtsException(executionCtx, PlatformTypes(executionCtx)->coreTypeError,
+                                  "jsonReplacer method is not found");
+                return false;
+            }
             Value selfArg(value->GetCoreType());
             auto ret = jsonReplacerMethod->GetPandaMethod()->Invoke(executionCtx->GetMT(), &selfArg);
             if (UNLIKELY(executionCtx->GetMT()->HasPendingException())) {
@@ -663,7 +641,8 @@ bool JSONStringifier::SerializeObject(EtsHandle<EtsObject> &value)
     return isSuccessful;
 }
 
-// CC-OFFNXT(huge_method[C++], G.FUN.01-CPP, G.FUD.05) solid logic
+// CC-OFFNXT(huge_method[C++], huge_cyclomatic_complexity[C++], G.FUN.01-CPP, G.FUD.05) solid logic
+// CC-OFFNXT(huge_cca_cyclomatic_complexity[C++]) solid logic
 bool JSONStringifier::HandleField([[maybe_unused]] EtsExecutionContext *executionCtx, EtsHandle<EtsObject> &obj,
                                   EtsField *etsField, bool &hasContent, PandaUnorderedSet<PandaString> &keys)
 {
@@ -711,19 +690,28 @@ bool JSONStringifier::HandleField([[maybe_unused]] EtsExecutionContext *executio
         case EtsType::LONG: {
             ASSERT(obj.GetPtr() != nullptr);
             auto val = obj->GetFieldPrimitive<EtsLong>(etsField);
-            PandaString v = StdCoreToStringLong(val)->GetMutf8();
+            PandaString v = FormatFiniteString(StdCoreToStringLong(val));
+            if (v.empty()) {
+                return false;  // OOM, pending exception already set by FormatFiniteString
+            }
             AppendJSONPrimitive(v, hasContent);
             break;
         }
         case EtsType::FLOAT: {
             auto val = obj->GetFieldPrimitive<EtsFloat>(etsField);
-            PandaString v = StdCoreFloatToString(val, helpers::DECIMAL)->GetMutf8();
+            PandaString v = FormatFiniteString(StdCoreFloatToString(val, helpers::DECIMAL));
+            if (v.empty()) {
+                return false;  // OOM, pending exception already set by FormatFiniteString
+            }
             AppendJSONPrimitive(v, hasContent);
             break;
         }
         case EtsType::DOUBLE: {
             auto val = obj->GetFieldPrimitive<EtsDouble>(etsField);
-            PandaString v = StdCoreDoubleToString(val, helpers::DECIMAL)->GetMutf8();
+            PandaString v = FormatFiniteString(StdCoreDoubleToString(val, helpers::DECIMAL));
+            if (v.empty()) {
+                return false;  // OOM, pending exception already set by FormatFiniteString
+            }
             AppendJSONPrimitive(v, hasContent);
             break;
         }
