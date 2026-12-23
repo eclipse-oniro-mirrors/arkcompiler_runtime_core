@@ -2,9 +2,6 @@
 
 Paths without a repository prefix in this detailed guide are relative to `bytecode_optimizer/`. Read the [component entry guide](../../../../../bytecode_optimizer/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/bytecode_optimizer`** (the **dynamic / runtime_core** bytecode optimizer).
-
 There is a **separate** bytecode optimizer under **`arkcompiler/runtime_core/static_core/bytecode_optimizer`** (static / ArkTS). That one has a different pass pipeline (e.g. CheckResolver, Canonicalization, BytecodeOptPeepholes, ConstArrayResolver, CallDevirtualization), **no** `AnalysisBytecode`/`BytecodeAnalysisResults`, plugin-based codegen/runtime_adapter, and different build targets (`libarktsbytecodeopt`). Do not confuse the two.
 
 ---
@@ -34,7 +31,7 @@ Overall flow:
 3. **Optimization (per method)**
    - Open panda file and iterate over each non-external method:
      - Build **compiler::Graph** from bytecode using **BytecodeOptimizerRuntimeAdapter** and **IrBuilder**.
-     - **RunOptimizations(graph, &ir_interface)**: Cleanup → (optional) ConstantPropagation + BranchElimination → ValNum → Lowering → MoveConstants → Cleanup → RegAccAlloc → RegAlloc → Cleanup → RegEncoder.
+     - **RunOptimizations** returns early at level 0. Otherwise it runs cleanup and peepholes on a dynamic graph. The compiler branch-elimination flag gates ConstantPropagation and BranchElimination. HoleCheckElimination, ValNum, DynamicCse, Lowering and MoveConstants follow. Preserve the cleanup, accumulator allocation, register allocation and encoding stages.
      - **BytecodeGen** encodes IR back into the instruction sequence of **pandasm::Function**.
      - Debug info propagation (line/column numbers), update **regs_num**, etc.
 
@@ -116,19 +113,19 @@ Key points:
 ### Build
 
 - **Library targets**: **libarkbytecodeopt** (shared) or **libarkbytecodeopt_frontend_static** (static).
-- **Dependencies**: **libarkcompiler**, **libarkassembler**, **libpandafile**, **libpandabase**, and generated headers/sources (bytecodeopt_options, codegen_visitors, insn_selection, check_width, reg_encoder_visitors, codegen_intrinsics).
-- To enable bytecode optimization, set gn arg **enable_bytecode_optimizer** (defines **ENABLE_BYTECODE_OPT**).
+- **Dependencies**: **libarkcompiler**, **libarkassembler**, **libarkfile**, **libarkbase** and generated headers/sources. Check [BUILD.gn](../../../../../bytecode_optimizer/BUILD.gn) for the static frontend variants.
+- [ark_config.gni](../../../../../ark_config.gni) sets `enable_bytecode_optimizer` outside `declare_args()`. The build already enables `ENABLE_BYTECODE_OPT`. Choose the optimization level at the call site.
 
-A broad standalone build, from the workspace root containing ark.py:
+Build the shared library from a standalone root containing `ark.py`.
 
 ```bash
-./ark.py x64.release --gn-args="enable_bytecode_optimizer=true"
+./ark.py x64.release libarkbytecodeopt
 ```
 
 ### Test
 
 - Unit tests are defined under **bytecode_optimizer/tests/** and depend on **libarkbytecodeopt** and generated abc files.
-- Run them via the project's test runner; use the test target that links the bytecode_optimizer (e.g. **bytecode_optimizer_tests** or a higher-level test suite).
+- The GN label `//arkcompiler/runtime_core/bytecode_optimizer/tests:host_unittest` depends on `BytecodeOptimizerTestAction` in [tests/BUILD.gn](../../../../../bytecode_optimizer/tests/BUILD.gn). For a generated standalone Linux build, run `ninja -C out/x64.release arkcompiler/runtime_core/bytecode_optimizer/tests:host_unittest` and check the case results.
 
 ---
 
@@ -139,7 +136,7 @@ A broad standalone build, from the workspace root containing ark.py:
 1. In **optimize_bytecode.cpp**, choose the right place in **RunOptimizations** and add **graph->RunPass<YourPass>()**.
 2. The pass must extend **compiler::Optimization** (or **compiler::Analysis**) and implement **RunImpl()** and **GetPassName()**.
 3. If it needs **BytecodeOptIrInterface** (e.g. string/method ID, literalarray), receive it via **RunOptimizations(..., iface)** and use it in the pass constructor or **RunImpl**.
-4. Some optimizations run only when **graph->IsDynamicMethod()** (see existing BranchElimination/ConstantPropagation conditions).
+4. `RunOptimizations` expects a dynamic graph. Check `IsCompilerBranchElimination()` when changing constant propagation or branch elimination.
 
 ### B) Extend analysis results (BytecodeAnalysisResult)
 

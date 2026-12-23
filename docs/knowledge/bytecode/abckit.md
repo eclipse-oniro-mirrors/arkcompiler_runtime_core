@@ -1,70 +1,33 @@
-# AbcKit: shared dynamic and static tooling
+# AbcKit across dynamic and static targets
 
-## 1. Project overview
+Read the [component guide](../../../libabckit/AGENTS.md) for task routing and the
+[implementation guide](details/shared/libabckit.md) for API registration, build flags and tests.
 
-This topic describes AbcKit within the bytecode toolchain. Read the target-specific component guide before editing.
+## Trace a failing operation
 
-## 2. Code map
-
-| Target | Directory | Risk |
+| Stage | Source | What to establish |
 |---|---|---|
-| Shared | [libabckit](../../../libabckit/) | 🔴 API and error contracts |
-| Dynamic adapter | [libabckit/src/adapter_dynamic](../../../libabckit/src/adapter_dynamic/) | 🟡 References and output behavior |
-| Static adapter | [libabckit/src/adapter_static](../../../libabckit/src/adapter_static/) | 🟡 References and output behavior |
+| Open | [OpenAbc](../../../libabckit/src/abckit_impl.cpp) | The static adapter is tried first, followed by the dynamic adapter if needed. Record file mode and immediate status. |
+| Inspect | [Metadata inspection](../../../libabckit/src/metadata_inspect_impl.cpp) | Identify module target, class, function and overload. Check language extensions before mutation. |
+| Modify | [Metadata modification](../../../libabckit/src/metadata_modify_impl.cpp) | Check the public API table, handle ownership and target dispatch. |
+| Edit instructions | [Graph API](../../../libabckit/src/ir_impl.cpp) and [ISA headers](../../../libabckit/include/libabckit/c/isa/) | Create a graph for the selected function, use the matching ISA and submit it via `FunctionSetGraph`. |
+| Write and close | [WriteAbc and CloseFile](../../../libabckit/src/abckit_impl.cpp) | Follow file `frontend` mode. Capture `getLastError()` before another call changes the status. |
 
-## 3. Knowledge routing
+## Adapter boundaries
 
-| Task | Read first |
-|---|---|
-| Shared: constraints | [Component guide](../../../libabckit/AGENTS.md) |
-| Shared: implementation | [src/abckit_impl.cpp](../../../libabckit/src/abckit_impl.cpp) |
-| Shared: dependencies | [Build definition](../../../libabckit/BUILD.gn) |
-| Dynamic adapter: constraints | [Component guide](../../../libabckit/AGENTS.md) |
-| Dynamic adapter: implementation | [abckit_dynamic.cpp](../../../libabckit/src/adapter_dynamic/abckit_dynamic.cpp) |
-| Dynamic adapter: dependencies | [Build definition](../../../libabckit/src/adapter_dynamic/BUILD.gn) |
-| Static adapter: constraints | [Component guide](../../../libabckit/AGENTS.md) |
-| Static adapter: implementation | [abckit_static.cpp](../../../libabckit/src/adapter_static/abckit_static.cpp) |
-| Static adapter: dependencies | [Build definition](../../../libabckit/src/adapter_static/BUILD.gn) |
-| libabckit: detailed workflow | [Implementation guide](details/shared/libabckit.md) |
+- [Dynamic adapter](../../../libabckit/src/adapter_dynamic/abckit_dynamic.cpp) uses dynamic
+  [abc2program](abc2program.md). Check its [dependencies](../../../libabckit/src/adapter_dynamic/BUILD.gn).
+- [Static adapter](../../../libabckit/src/adapter_static/abckit_static.cpp) uses static conversion
+  and optimization. Check its [dependencies](../../../libabckit/src/adapter_static/BUILD.gn).
+- Preserve the adapter and wrapper separation when implementing shared operations. Keep the file
+  alive throughout graph work. If a dynamic graph becomes stale, inspect intervening changes and
+  rebuild from the current state before retrying.
 
-## 4. Constraints and boundaries
+## Acceptance
 
-| Operation | Dispatch or representation | Source |
-|---|---|---|
-| Open | Try static first, then dynamic | `OpenAbc` in `src/abckit_impl.cpp` |
-| Write and close | File `frontend` mode | `WriteAbc`, `CloseFile` |
-| Metadata and Graph operations | Owning module target where required | `metadata_inspect_impl.cpp`, `ir_impl.cpp` |
-| Dynamic conversion | Dynamic abc2program | `src/adapter_dynamic/BUILD.gn` |
-| Static conversion | Static abc2program and optimizer | `src/adapter_static/BUILD.gn` |
-
-Track file mode separately from language target. Keep API-table registration, version selection, opaque handles, ownership, and last-error behavior consistent. Adapter headers may be shared by dispatch code; runtime implementation headers must retain the adapter/wrapper separation required by the build.
-
-### 4.1 Do not
-
-- Do not mix target APIs, namespaces, build labels, or baselines.
-- Do not hand-edit generated code; update its source specification.
-- Do not suppress diagnostics or bypass checks to make tests pass.
-- Do not perform unrelated refactoring or formatting.
-- Do not report unexecuted validation as passed.
-
-### 4.2 Ask before
-
-- Confirm public API, error-contract, or lifecycle changes before editing.
-- Confirm ABC, opcode, persistent-cache, or trust-boundary changes before editing.
-- Confirm new production dependencies or removal of compatibility logic before editing.
-
-## 5. Build and verification
-
-Read [the environment and validation matrix](validation.md), then the component guide for the selected target. Open, inspect, modify, write, reopen, and execute dynamic and static inputs independently. Cover invalid targets, wrong contexts, null arguments, and error status. Shared API changes require coverage on both sides.
-
-### 5.1 Done definition
-
-- The requested behavior and relevant failure paths are covered.
-- Side-specific validation has passed, or its missing environment and evidence are reported.
-- Output/API compatibility effects are recorded.
-- The diff contains only the intended changes.
-- Component guidance and this topic match the current source.
-
-## 6. Maintenance
-
-Update this topic and the component guide in the same change when structure, features, dependencies, targets, or validation change. Source files take precedence over summaries.
+Enable `abckit_enable=true` for [packages](../../../libabckit/BUILD.gn) and add `abckit_enable_tests=true`
+for tests. For each affected target, open the original, write it unmodified to a separate path,
+then reopen and check it. Repeat with the intended edit. Verify the modified entity and execute
+the relevant entry under matching dependencies. Cover null arguments, invalid targets and wrong contexts.
+Shared API changes require both targets. Follow the [shared constraints](../README.md#4-constraints-and-boundaries)
+and [validation matrix](validation.md). Keep both adapter routes current.

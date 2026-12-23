@@ -1,67 +1,22 @@
 # Source and bytecode obfuscation
 
-## 1. Project overview
+Identify the input representation and the tool that wrote the name cache before changing keep rules.
 
-This topic describes Source and bytecode obfuscation within the bytecode toolchain. Read the target-specific component guide before editing.
-
-## 2. Code map
-
-| Target | Directory | Risk |
+| Input | Entry and implementation | Build and workflow |
 |---|---|---|
-| Dynamic bytecode | [panda_guard](../../../panda_guard/) | 🟡 References and output behavior |
-| Static bytecode | [ark_guard](../../../ark_guard/) | 🟡 References and output behavior |
+| Dynamic source | External [ArkObfuscator.ts](https://gitcode.com/openharmony/arkcompiler_ets_frontend/blob/master/arkguard/src/ArkObfuscator.ts) transforms the TypeScript AST | [Source guide](https://gitcode.com/openharmony/arkcompiler_ets_frontend/blob/master/arkguard/AGENTS.md) and [package scripts](https://gitcode.com/openharmony/arkcompiler_ets_frontend/blob/master/arkguard/package.json) |
+| Dynamic ABC | [PandaGuard](../../../panda_guard/AGENTS.md) runs [GuardDriver](../../../panda_guard/guard_driver.cpp) through dynamic abc2program, program edits and AsmEmitter | [GN](../../../panda_guard/BUILD.gn) and [implementation](details/dynamic/panda_guard.md) |
+| Static ABC | [ArkGuard](../../../ark_guard/AGENTS.md) runs the [obfuscator](../../../ark_guard/library/obfuscator/obfuscator.cpp) through the [AbcKit wrapper](../../../ark_guard/abckit_wrapper/BUILD.gn) | [GN](../../../ark_guard/BUILD.gn) and [implementation](details/static/ark_guard.md) |
 
-## 3. Knowledge routing
+Use the matching sibling checkout at `../ets_frontend/arkguard/` for local source work. The external
+links point to master for browsing. Check the local revision before using package scripts or fixtures.
 
-| Task | Read first |
-|---|---|
-| Dynamic bytecode: constraints | [Component guide](../../../panda_guard/AGENTS.md) |
-| Dynamic bytecode: implementation | [guard_driver.cpp](../../../panda_guard/guard_driver.cpp) |
-| Dynamic bytecode: dependencies | [Build definition](../../../panda_guard/BUILD.gn) |
-| Static bytecode: constraints | [Component guide](../../../ark_guard/AGENTS.md) |
-| Static bytecode: implementation | [library/obfuscator/obfuscator.cpp](../../../ark_guard/library/obfuscator/obfuscator.cpp) |
-| Static bytecode: dependencies | [Build definition](../../../ark_guard/BUILD.gn) |
-| panda_guard: detailed workflow | [Implementation guide](details/dynamic/panda_guard.md) |
-| ark_guard: detailed workflow | [Implementation guide](details/static/ark_guard.md) |
+## Acceptance
 
-## 4. Constraints and boundaries
+For exported names, verify an importing caller. For member renaming, check inheritance, decorators
+and property access. For incremental builds, compare a clean run with a second run using the first
+cache from the same tool. Check paths, source maps and configured log removal where applicable.
 
-| Pipeline | Implementation and dependency |
-|---|---|
-| Dynamic source | External `ets_frontend/arkguard`; TypeScript AST transformers |
-| Dynamic bytecode | `panda_guard` → dynamic `abc2program` → Program → AsmEmitter |
-| Static bytecode | `ark_guard` → `abckit_wrapper` → static AbcKit capabilities |
-
-The external source tool has its own [guide](../../../../ets_frontend/arkguard/AGENTS.md), [entry](../../../../ets_frontend/arkguard/src/ArkObfuscator.ts), and [package scripts](../../../../ets_frontend/arkguard/package.json). It is outside this repository and covers the dynamic source workflow in this scope. Resolve the sibling checkout before using those links; if absent, report the external dependency.
-
-Keep rules, exported names, property access, name caches, paths, and source maps belong to each tool's contract. Do not assume cache formats or rule semantics are interchangeable. Static bytecode integration is established by [abckit_wrapper/BUILD.gn](../../../ark_guard/abckit_wrapper/BUILD.gn).
-
-### 4.1 Do not
-
-- Do not mix target APIs, namespaces, build labels, or baselines.
-- Do not hand-edit generated code; update its source specification.
-- Do not suppress diagnostics or bypass checks to make tests pass.
-- Do not perform unrelated refactoring or formatting.
-- Do not report unexecuted validation as passed.
-
-### 4.2 Ask before
-
-- Confirm public API, error-contract, or lifecycle changes before editing.
-- Confirm ABC, opcode, persistent-cache, or trust-boundary changes before editing.
-- Confirm new production dependencies or removal of compatibility logic before editing.
-
-## 5. Build and verification
-
-Read [the environment and validation matrix](validation.md), then the component guide for the selected target. Compare execution before and after obfuscation; test keep rules, imports, inherited members, decorators, paths, and cache reuse. Log removal may differ only as configured. Build and test the three workflows independently.
-
-### 5.1 Done definition
-
-- The requested behavior and relevant failure paths are covered.
-- Side-specific validation has passed, or its missing environment and evidence are reported.
-- Output/API compatibility effects are recorded.
-- The diff contains only the intended changes.
-- Component guidance and this topic match the current source.
-
-## 6. Maintenance
-
-Update this topic and the component guide in the same change when structure, features, dependencies, targets, or validation change. Source files take precedence over summaries.
+For static bytecode set `abckit_enable=true` and verify that the executable was produced.
+Keep the three tools' caches and tests separate. Apply the [shared constraints](../README.md#4-constraints-and-boundaries)
+and [validation matrix](validation.md). Update this routing when a tool changes its inputs or dependencies.

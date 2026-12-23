@@ -2,9 +2,6 @@
 
 Paths without a repository prefix in this detailed guide are relative to `verifier/`. Read the [component entry guide](../../../../../verifier/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/verifier`** (the **runtime_core** / structural verifier).
-
 There is a **separate** verification framework under **`arkcompiler/runtime_core/static_core/verification`** (static / ArkTS). That one performs **semantic and type verification** (control flow, type resolution, abstract interpretation). The **runtime_core verifier** does **not** do that; it focuses on **structural and referential integrity** of `.abc` files (checksum, constant pool, literal arrays, register indices, instructions). Do not confuse the two.
 
 ---
@@ -17,7 +14,7 @@ Main capabilities:
 
 - **Checksum**: Verifies the file header checksum (Adler-32 over file content after the header).
 - **Constant pool**: Ensures constant-pool indices are in bounds and that all method/literal/string IDs referenced in bytecode and literal arrays are valid and mutually consistent.
-- **Literal arrays**: Validates each literal array (method refs, string refs, nested literal refs, tagged values, impure NaN checks). The accepted literal tag set is the `LiteralValueWidth` table in **verifier.cpp**, which **must stay a subset** of the tag set accepted by the value type switch of `LiteralDataAccessor::EnumerateLiteralVals` (**libpandafile/literal_data_accessor-inl.h**), whose `default` branch is `UNREACHABLE()`: a tag accepted by the verifier but rejected there passes verification and aborts the runtime. Hence **TAGVALUE (0x00) is rejected** and **ETS_IMPLEMENTS (0x1c) is accepted** (4 byte value). When a tag is added to or removed from `EnumerateLiteralVals`, update `LiteralValueWidth` in the same change.
+- **Literal arrays**: Validates each literal array (method refs, string refs, nested literal refs, tagged values, impure NaN checks). The accepted literal tag set is the `LiteralValueWidth` table in **verifier_internal.h**, which **must stay a subset** of the tag set accepted by the value type switch of `LiteralDataAccessor::EnumerateLiteralVals` (**libpandafile/literal_data_accessor-inl.h**), whose `default` branch is `UNREACHABLE()`: a tag accepted by the verifier but rejected there passes verification and aborts the runtime. Hence **TAGVALUE (0x00) is rejected** and **ETS_IMPLEMENTS (0x1c) is accepted** (4 byte value). When a tag is added to or removed from `EnumerateLiteralVals`, update `LiteralValueWidth` in the same change.
 - **Register index** (optional/public for tests): Ensures every instruction's vreg indices are within the method's valid register range (vregs + args), including range instructions.
 - **Instructions**: Primary and secondary opcode validity, jump target validity, try/catch block structure. The last instruction of a method may not read operands beyond the code size: every instruction walk requires `bc_ins.GetNext().GetAddress() <= bc_ins_last.GetAddress()` (**IsInstructionEndInBounds**).
 - **Uninitialized registers**: A may-defined dataflow analysis flags instructions reading registers which are not initialized on any path (arguments, `sta`/`mov` writes and implicitly undefined vregs count as initialized; only the initialized state is verified, not the register content).
@@ -73,8 +70,8 @@ Key data structures:
 - **literal_walk_cache_**: Bounded cache of the literal array walk results of **ValidateLiteralStructure**, reused by **VerifySingleLiteralArray** instead of walking the buffer twice.
 - **instruction_index_map_**: Precomputed instruction pointer → index for jump/try verification.
 - **MethodInfos** (private): Bundles bytecode pointers, method accessor and out-parameters for **VerifyMethodInstructions** (register count etc.), the ic slot state (**IcSlotState**, the raw slot number annotation) and the collected ic slot instructions (**std::vector<IcSlotInsnInfo>**).
-- **IcSlotAssignment** (private, verifier.cpp): Simulates the sequential ic slot allocation of the es2panda frontend (initial single pass and the two pass overflow sort) for **VerifyIcSlotAllocation**.
-- **RegisterDefinitionDataflow** (private, verifier.cpp): The word parallel may-defined dataflow engine of the register initialization analysis; the method size is bounded by **MAX_REGISTER_ANALYSIS_COMPLEXITY** (state memory, insns × regs) and **MAX_REGISTER_ANALYSIS_TIME_COMPLEXITY** (worst case dataflow work, insns × regs²), larger methods skip the analysis.
+- **IcSlotAssignment** (private, verifier_internal.h): Simulates the sequential ic slot allocation of the es2panda frontend (initial single pass and the two pass overflow sort) for **VerifyIcSlotAllocation**.
+- **RegisterDefinitionDataflow** (private, verifier_internal.h): The word parallel may-defined dataflow engine of the register initialization analysis; the method size is bounded by **MAX_REGISTER_ANALYSIS_COMPLEXITY** (state memory, insns × regs) and **MAX_REGISTER_ANALYSIS_TIME_COMPLEXITY** (worst case dataflow work, insns × regs²), larger methods skip the analysis.
 
 ---
 
@@ -85,11 +82,11 @@ Key data structures:
 - **main.cpp**: **ark_verifier** executable — **PandArgParser** (help, input_file), then **Verify(input_file)**; exit 0 on success, 1 on failure.
 - **verify.h** / **verify.cpp**: **Verify(const std::string &input_file)** — constructs **Verifier**, returns **Verifier::Verify()**. Thin wrapper for the library/executable API.
 - **verifier.h**: **panda::verifier::Verifier** — constructor taking filename; **Verify()**, **CollectIdInfos()**, **VerifyChecksum()**, **VerifyConstantPool()**, **VerifyRegisterIndex()**, **VerifyConstantPoolIndex()**, **VerifyConstantPoolContent()**; constants (TAG_BITS_SIZE, MAX_REGISTER_INDEX, etc.); optional **include_literal_array_ids**, **literal_ids_**, **inner_literal_map_**, **inner_method_map_**. Private helpers and implementation types (**MethodInfos**, **IcSlotState**, **LiteralArrayWalkResult**, **RegisterDefinitionDataflow**) for ID collection, constant-pool checks, literal-array checks, register-index checks, jump/try-catch verification.
-- **verifier.cpp**: Implements all Verifier methods — checksum, GetConstantPoolIds/GetLiteralIds, CheckConstantPool (COLLECTINFOS / CHECKCONSTPOOLCONTENT), CollectIdInInstructions, VerifyLiteralArrays, VerifySingleLiteralArray, VerifyMethodId/VerifyLiteralId/VerifyStringId, VerifyRegisterIndex, CheckVRegIdx, GetVRegCount, jump and try-block verification, slot number from annotation, etc.
+- **verifier.cpp** orchestrates the stages and checks indices and instructions. **verifier_internal.h** defines shared helpers including **LiteralValueWidth**, **IcSlotAssignment** and **RegisterDefinitionDataflow**. Inspect **verifier_literals.cpp** for literal traversal, **verifier_modules.cpp** for module records, **verifier_ic_slots.cpp** for slot allocation and **verifier_registers.cpp** for register analysis.
 
 ### Tests
 
-- **tests/BUILD.gn**: Defines **VerifierTest** (host_unittest_action) — C++ sources: **utils.cpp**, **verify_checksum_test.cpp**, **verify_constant_pool_tests.cpp**, **verify_new_checks_test.cpp**, **verify_register_index_test.cpp**. Deps: **libarkverifier**, libpandabase, libpandafile. Generates ABCs from **tests/js/** and **tests/ts/** via **es2abc_gen_abc** (module fixtures are compiled with `--module`). **GRAPH_TEST_ABC_DIR** points to the directory containing the generated .abc files.
+- [tests/BUILD.gn](../../../../../verifier/tests/BUILD.gn) registers **VerifierTest**, including **verify_new_checks_test.cpp** and **verify_new_checks_fixtures_test.cpp**. Its dependencies include **libarkverifier**, **libarkbase_static** and **libarkfile_static**. **es2abc_gen_abc** builds JS and TS fixtures. **GRAPH_TEST_ABC_DIR** points to the generated files.
 - **tests/utils.h** / **tests/utils.cpp**: Test helpers.
 - **tests/config.py**: Shared config for Python tests.
 - **tests/verify_262abc_files.py**, **tests/verify_es2panda_test_abc.py**, **tests/verify_sys_hap_abc.py**, **tests/version_compatibility_test.py**: Python-based verification tests.
@@ -102,12 +99,10 @@ Key data structures:
 
 ### Build
 
-- **Executable**: **ark_verifier** — sources: **main.cpp**, **verifier.cpp**, **verify.cpp**. Deps: **libpandafile:libarkfile_static_verifier**. Config: **arkverifier_public_config**. **install_enable = true**.
-- **Library**: **libarkverifier** (shared) — sources: **verifier.cpp**, **verify.cpp**; same deps and config. Used by tests and potentially by other tools.
+- **ark_verifier** adds **main.cpp** to the verifier sources. The executable links **libpandafile:libarkfile_static_verifier** and uses **arkverifier_public_config**.
+- **libarkverifier** builds the shared implementation without the CLI entry. Keep both source lists in [BUILD.gn](../../../../../verifier/BUILD.gn) synchronized when splitting a check.
 
-For build environment selection, read [validation](../../validation.md).
-
-Use the component entry guide for its exact GN target and [validation](../../validation.md) for the build root.
+Use the component guide for the GN target and [validation](../../validation.md) for the working directory and test command.
 
 ### Test
 
@@ -120,7 +115,7 @@ Use the component entry guide for its exact GN target and [validation](../../val
 
 ### A) New structural check (e.g. another pool or header field)
 
-1. Add a new **VerifyXxx()** method in **verifier.h** / **verifier.cpp** that takes **file_** and optional precomputed IDs. Return bool; log with **LOG(ERROR, VERIFIER)** on failure.
+1. Add a new **VerifyXxx()** method in **verifier.h** and the source file owning the check that takes **file_** and optional precomputed IDs. Return bool; log with **LOG(ERROR, VERIFIER)** on failure.
 2. Call the new check from **Verify()** in the appropriate order (e.g. after checksum, before or after constant pool). If the check needs **CollectIdInfos** data, run it after **CollectIdInfos()**.
 3. Add unit tests under **tests/** that build a small .abc (or use an existing generated one) and expect pass/fail; add a JS/TS source and **es2abc_gen_abc** if you need a new ABC fixture.
 

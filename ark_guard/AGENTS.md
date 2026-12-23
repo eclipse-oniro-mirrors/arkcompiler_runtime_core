@@ -1,120 +1,33 @@
-# ark_guard — Agent guide
+# ArkGuard static bytecode obfuscation
 
 > When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
-## 1. Project overview
+This top-level directory owns the static AbcKit-based tool. Keep the dynamic PandaGuard and external source-obfuscation configurations separate.
 
-This component belongs to the **static** bytecode workflow. Read the [topic](../docs/knowledge/bytecode/obfuscation.md) for its responsibility, representations, consumers, and target boundaries.
+Read the [obfuscation topic](../docs/knowledge/bytecode/obfuscation.md), [implementation guide](../docs/knowledge/bytecode/details/static/ark_guard.md)
+and [shared constraints](../docs/knowledge/README.md#4-constraints-and-boundaries).
 
-## 2. Code map
+## Routes and constraints
 
-| Path | Responsibility | Risk |
+| Task or term | Start here | Preserve |
 |---|---|---|
-| [library/obfuscator/obfuscator.cpp](library/obfuscator/obfuscator.cpp) | Implementation entry | 🟡 Bytecode behavior |
-| [BUILD.gn](BUILD.gn) | Build targets and dependencies | 🟡 Target configuration |
-| [Detailed guide](../docs/knowledge/bytecode/details/static/ark_guard.md) | Implementation and generated-source map | 🟢 Reference documentation |
+| Trace the public interface and driver | [include/](include/), [library/ark_guard.cpp](library/ark_guard.cpp) | Keep the AbcKit file and `FileView` alive through rewriting. |
+| Parse configuration or keep rules | [library/configuration/configuration_parser.cpp](library/configuration/configuration_parser.cpp), [library/configuration/keep_option_parser.cpp](library/configuration/keep_option_parser.cpp) | Check precedence and invalid rules. |
+| Resolve inherited members | [library/obfuscator/member_linker.cpp](library/obfuscator/member_linker.cpp), [library/obfuscator/name_marker.cpp](library/obfuscator/name_marker.cpp) | Keep linked members consistent and preserve exported names. |
+| Debug name reuse | [library/name_cache/](library/name_cache/), [library/name_mapping/name_mapping_manager.cpp](library/name_mapping/name_mapping_manager.cpp) | Check incremental mappings and cache compatibility. |
+| Change a transformation | [library/obfuscator/obfuscator.cpp](library/obfuscator/obfuscator.cpp), [abckit_wrapper/](abckit_wrapper/) | Respect preprocessing, reference updates and writeback order. |
 
-## 3. Knowledge routing
+## Build and acceptance
 
-### 3.1 Task routing
-
-| Task | Read first |
-|---|---|
-| Trace the main pipeline | [Source or procedure](library/obfuscator/obfuscator.cpp) |
-| Change entity or instruction handling | [Source or procedure](library/obfuscator/obfuscator.cpp) |
-| Review API and ownership | [Source or procedure](library/obfuscator/obfuscator.cpp) |
-| Investigate failure handling | [Source or procedure](library/obfuscator/obfuscator.cpp) |
-| Inspect dependencies | [Source or procedure](BUILD.gn) |
-| Change build configuration | [Source or procedure](BUILD.gn) |
-| Select regression cases | [Source or procedure](tests/) |
-| Check output compatibility | [Source or procedure](../docs/knowledge/bytecode/obfuscation.md) |
-| Locate generated-source inputs | [Source or procedure](../docs/knowledge/bytecode/details/static/ark_guard.md) |
-| Review target boundaries | [Source or procedure](../docs/knowledge/bytecode/obfuscation.md) |
-
-### 3.2 Path routing
-
-| Changed path | Read first |
-|---|---|
-| `library/obfuscator/obfuscator.cpp` | [Path](library/obfuscator/obfuscator.cpp) and [source map](../docs/knowledge/bytecode/details/static/ark_guard.md) |
-| `BUILD.gn` | [Path](BUILD.gn) and [source map](../docs/knowledge/bytecode/details/static/ark_guard.md) |
-| `tests/` | [Path](tests/) and [source map](../docs/knowledge/bytecode/details/static/ark_guard.md) |
-| `include/` | [Path](include/) and [source map](../docs/knowledge/bytecode/details/static/ark_guard.md) |
-| `AGENTS.md` | [Path](AGENTS.md) and [source map](../docs/knowledge/bytecode/details/static/ark_guard.md) |
-
-### 3.3 Vocabulary routing
-
-| Term | Meaning and risk | Read first |
-|---|---|---|
-| FileView | AbcKit-backed view; preserve ownership | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-| MemberLinker | Member references; retain linkage | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-| NameMarker | Keep decisions; preserve exported behavior | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-| Name cache | Persistent mapping; retain compatibility | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-| Obfuscator | Ordered transformations; preserve execution | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-
-## 4. Constraints and boundaries
-
-Before editing, state target, task category, documents read, applicable constraints, validation plan, and applicable skill/workflow. Inherit the knowledge index's shared workflow policy; state none if no skill matches.
-
-
-### 4.1 Architecture invariants
-
-1. Preserve ABC layout, opcodes, object layout, thread models, and atomic semantics unless explicitly requested and manually confirmed.
-2. Keep dynamic and static dependencies separated according to the build definitions.
-3. Preserve public API/error contracts and behavior of emitted or accepted bytecode.
-
-### 4.2 Do not
-
-- Do not mix the other target's APIs, fixtures, or build labels.
-- Do not hand-edit generated files.
-- Do not weaken validation, remove diagnostics, or discard failing cases to pass tests.
-- Do not add unrelated refactoring or formatting.
-- Do not claim unexecuted validation passed.
-
-### 4.3 Ask before
-
-- Confirm public API, error-code, permission, or lifecycle changes before editing.
-- Confirm ABC/opcode layouts, persistent formats, and trust-boundary changes before editing.
-- Confirm new production dependencies before adding them.
-- Confirm removal of compatibility logic before editing.
-- Confirm commands that can affect connected devices before running them.
-
-### 4.4 Common pitfalls
-
-- ❌ Borrowing the other target's API or fixture; inspect this component's topic first.
-- ❌ Editing generated output; locate its specification and regeneration workflow.
-- ❌ Changing expected output to hide a failure; trace the behavior and rerun the affected case.
-
-## 5. Build and verification
-
-Build commands run from the OpenHarmony source root, not this component directory. Select a product that supports the target. This command identifies the component GN target; it is not evidence of a successful build:
+From a full OpenHarmony root with a supported product, build the [GN target](BUILD.gn).
 
 ```bash
-./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/ark_guard:ark_guard
+./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/ark_guard:ark_guard --gn-args abckit_enable=true
 ```
 
-Read the [build environment matrix](../docs/knowledge/bytecode/validation.md) and [component build/test workflow](../docs/knowledge/bytecode/details/static/ark_guard.md). GN, standalone Ark, and CMake targets are not interchangeable.
+- Set `abckit_enable=true`. Without it, `ark_guard` is an empty group. Verify the executable is produced.
+- Follow the [standalone commands](../docs/knowledge/bytecode/details/static/ark_guard.md#build-and-test)
+  for `ark_guard_host_unittest`. Cover [tool tests](tests/) and [wrapper tests](abckit_wrapper/tests/).
+- Reopen and execute the static output. Compare kept APIs, inherited members and cache reuse across two builds.
 
-| Change | Minimum validation |
-|---|---|
-| Implementation | Compile selected target; run affected behavioral tests |
-| API or configuration | Check callers, target dependencies, and compatibility |
-| Generated behavior | Regenerate from source; inspect drift; run affected tests |
-| Failure handling | Run malformed/invalid inputs; verify status and diagnostics |
-| Ownership or lifecycle | Exercise valid and invalid object/context usage |
-| Build switches | Compare enabled/disabled dependencies and target availability |
-| Test-only change | Run the changed case and adjacent regression |
-| Documentation | Check English, local links, routing, and whitespace |
-
-Test entry: [tests/](tests/).
-
-### 5.1 Done definition
-
-- Requested behavior and error paths are implemented or documented as applicable.
-- Relevant build, tests, and formatting checks ran, or exact limitations are stated.
-- API, configuration, dependency, and output compatibility were assessed.
-- The diff contains no unrelated changes.
-- This guide and linked knowledge are synchronized.
-
-If the build environment is unavailable, do not claim runtime work is complete. Report intended commands, expected outcomes, missing validation, reasons, and alternative review evidence. Never describe unexecuted checks as passed. Fix a failed check and rerun it; do not silently relabel failure as skipped.
-
-Final reports must include changed files, validation commands/results, compatibility effects, unverified items, and remaining risks.
+Use the [validation matrix](../docs/knowledge/bytecode/validation.md) to report what ran and what remains unverified.

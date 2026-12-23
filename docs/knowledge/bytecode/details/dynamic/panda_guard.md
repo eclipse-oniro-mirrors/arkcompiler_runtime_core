@@ -2,9 +2,6 @@
 
 Paths without a repository prefix in this detailed guide are relative to `panda_guard/`. Read the [component entry guide](../../../../../panda_guard/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/panda_guard`**.
-
 ---
 
 ## What is panda_guard?
@@ -101,17 +98,18 @@ Key data structures:
 
 ### Build
 
-- **Library**: **panda_guard_static** — all obfuscation and config sources; deps: **abc2program_frontend_static**, **libarkassembler_frontend_static**, **libarkcompiler_frontend_static**, **libpandabase_frontend_static**, **libpandafile_frontend_static**.
+- **Library**: **panda_guard_static** — all obfuscation and config sources; deps: **abc2program_frontend_static**, **libarkassembler_frontend_static**, **libarkcompiler_frontend_static**, **libarkbase_frontend_static**, **libarkfile_frontend_static**.
 - **Executable**: **panda_guard** — links **panda_guard_static**; built from **guard_main.cpp**.
 - **Copy targets**: **panda_guard_build_ets** (Linux/sdk), **panda_guard_build_win_ets** (Windows), **panda_guard_build_mac_ets** (Mac) — copy the binary for the ETS build flow.
 
-For build environment selection, read [validation](../../validation.md).
-
-Use the component entry guide for its exact GN target and [validation](../../validation.md) for the build root.
+Use the component guide for the GN target and [validation](../../validation.md) for the working directory and test command.
 
 ### Test
 
-- **PandaGuardUnitTest**: Host unit tests; run via the project test runner. Configs under **tests/unittest/configs/**; **PANDA_GUARD_UNIT_TEST_DIR** is set to the unittest directory for resolving config paths.
+- Run **PandaGuardUnitTest** through the full OpenHarmony [host test group](../../../../../panda_guard/tests/BUILD.gn).
+  The [runtime test aggregate](../../../../../BUILD.gn) skips this group when `ark_standalone_build` is true.
+- `PANDA_GUARD_UNIT_TEST_DIR` points to the unit test directory. The [configuration script](../../../../../panda_guard/tests/script/update_test_config_json.py)
+  can write local cache paths to `tests/unittest/configs/`. Review the changes before committing.
 
 ---
 

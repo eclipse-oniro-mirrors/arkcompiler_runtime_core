@@ -2,9 +2,6 @@
 
 Paths without a repository prefix in this detailed guide are relative to `static_core/verification/`. Read the [component entry guide](../../../../../static_core/verification/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/static_core/verification`**.
-
 ---
 
 ## What is verification (static_core)?
@@ -40,21 +37,23 @@ Located in **`public.h` / `public.cpp`** (namespace **`ark::verifier`**):
    - skip if verification disabled for the selected mode
    - apply debug/config-based “skip verification” rules
    - consult **`VerificationResultCache`** (if enabled)
-2. **Per-language processor**:
-   - pick a **`TaskProcessor`** by `SourceLang` via **`VerifierService::GetProcessor(lang)`**
-   - each processor has a per-language **`TypeSystem`**
+2. **Processor selection**
+   - [Verify](../../../../../static_core/verification/public.cpp) calls `GetProcessor(method->GetClass()->GetLoadContext())`.
+   - [VerifierService](../../../../../static_core/verification/jobs/service.cpp) pools processors by `ClassLinkerContext`.
+     Each [TaskProcessor](../../../../../static_core/verification/jobs/service.h) initializes its `TypeSystem` with the context's source language.
 3. **Class verification**:
    - ensure the declaring class is verified first (via language plugin `CheckClass`)
 4. **Per-method checks**:
    - build **`Job(service, method, methodOptions)`**
    - run **`job.DoChecks(processor->GetTypeSystem())`**
-5. **Record results**:
+5. **After `DoChecks`**
+   - reset the type system and release the processor back to its context
    - cache result (if enabled)
    - set `Method::VerificationStage`
 
 ### `Job::DoChecks()` (method pipeline)
 
-Defined in **`jobs/job.cpp`**; the order matters:
+The [job implementation](../../../../../static_core/verification/jobs/job.cpp) runs enabled checks in dependency order.
 
 1. **ResolveIdentifiers**: resolve referenced entities used by bytecode (types, methods, fields)
 2. **CheckCflow**: build **`CflowMethodInfo`** (jump targets, flags, exception handlers)
@@ -95,16 +94,14 @@ Each step can be enabled/disabled per method via **`MethodOptions`** (`RESOLVE_I
 
 ## Build and test
 
-- **CMake**: `verification/CMakeLists.txt` wires code generation and (on x86/amd64) GTest/RapidCheck tests.
-  `verifier/CMakeLists.txt` builds the standalone `verifier` executable and generates its options header from
-  `verifier/options.yaml`.
-- **GN**: `verification.gni` lists sources used by targets that embed the verifier.
-
-Tests live under:
-
-- `verification/tests/` (instruction tests)
-- `verification/*/tests/` (subsystem tests)
-- `verification/util/tests/` (utility library tests, including property tests)
+- [CMake](../../../../../static_core/verification/CMakeLists.txt) wires code generation and registers
+  `arkverification_tests_gtests` on supported x86 or AMD64 builds. The [CLI target](../../../../../static_core/verification/verifier/CMakeLists.txt)
+  builds `verifier` and generates its options header from `verifier/options.yaml`.
+- [verification.gni](../../../../../static_core/verification/verification.gni) defines `verifier_sources` for the
+  [runtime](../../../../../static_core/runtime/BUILD.gn). The [CLI build](../../../../../static_core/verification/verifier/BUILD.gn)
+  separately defines `verifier_bin`.
+- Use `tests/` for instruction cases and subsystem test directories such as `util/tests/` for focused checks.
+  See the [validation matrix](../../validation.md) for test commands and prerequisites.
 
 ---
 
@@ -119,21 +116,21 @@ Tests live under:
 
 ### Add / extend configuration
 
-- Extend `verification/config/` (handlers + parsers + default config) and update `config/README.md`.
+- Extend `config/` (handlers + parsers + default config) and update `config/README.md`.
 - Prefer adding method-level options via `MethodOptionsConfig` so you can selectively enable/disable checks.
 
 ### Add a language-specific behavior
 
 - Implement language-specific logic via the **plugin interface** (`plugins.h`): `CheckClass`, `NormalizeType`,
   access-violation checks, and `TypeSystemSetup`.
-- Ensure behavior is safe when multiple languages are loaded in the same process (per-language processors exist).
+- Test separate load contexts, including two contexts using the same source language.
 
 ---
 
 ## Critical pitfalls / “do not do this”
 
 - **Do not** change the order of `Job::DoChecks` steps lightly: later stages rely on earlier artifacts.
-- **Do not** assume a single global `TypeSystem`: each `TaskProcessor` owns a per-language `TypeSystem`.
+- Keep type state local to its `TaskProcessor`. After `DoChecks`, `ResetTypeSystem` replaces that state.
 - **Do not** bypass `VerificationResultCache` when it’s enabled (both correctness and performance regress).
 - **Do not** add plugin-dependent state into shared verification objects without considering **all** languages/plugins.
 - **Do not** modify `verification.yaml` or `messages.yaml` without ensuring generated files are rebuilt by CMake/GN.
@@ -146,7 +143,7 @@ Tests live under:
 |------|----------|
 | Public API and `Verify()` | `public.h`, `public.cpp` |
 | Per-method pipeline | `jobs/job.h`, `jobs/job.cpp` |
-| Per-language processors | `jobs/service.h`, `jobs/service.cpp` |
+| Processor pools by load context | `jobs/service.h`, `jobs/service.cpp` |
 | Control-flow analysis | `cflow/cflow_check.*`, `cflow/cflow_info.*` |
 | Type system | `type/type_system.*`, `type/type_type.*` |
 | Abstract interpretation | `absint/absint.*`, `absint/verification_context.h` |

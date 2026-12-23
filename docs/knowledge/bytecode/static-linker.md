@@ -1,61 +1,20 @@
-# arklink: static ABC linking
+# ArkLink and hybrid AOP
 
-## 1. Project overview
+Start with the [static linker guide](../../../static_core/static_linker/AGENTS.md).
+The [CLI](../../../static_core/static_linker/link.cpp) selects the operation after expanding the input list.
 
-This topic describes arklink within the bytecode toolchain. Read the target-specific component guide before editing.
-
-## 2. Code map
-
-| Target | Directory | Risk |
+| Task or symptom | Read first | Check |
 |---|---|---|
-| Static | [static_core/static_linker](../../../static_core/static_linker/) | 🟡 References and output behavior |
+| Merge static ABC files | [Link](../../../static_core/static_linker/linker.cpp) and [Config](../../../static_core/static_linker/linker.h) | Definitions, foreign references, bytecode version and input order |
+| Resolve duplicates or strip unused entries | [Context](../../../static_core/static_linker/linker_context.cpp) | `partial`, `remainsPartial`, entry roots and live references |
+| Repair indices or debug data | [CodePatcher](../../../static_core/static_linker/linker_code_parser_context.cpp) | Recompute references after layout changes |
+| Run hybrid AOP with `--transform-lib` | [TransformLib](../../../static_core/static_linker/link.cpp) and [AopUtil](../../../static_core/static_linker/aop_util.cpp) | Two positions in dynamic, static order. This branch bypasses `Link`. |
+| Change options or dependencies | [Options](../../../static_core/static_linker/options.yaml), [GN](../../../static_core/static_linker/BUILD.gn), [CMake](../../../static_core/static_linker/CMakeLists.txt) | Regenerate option headers and build the affected CLI and library |
 
-## 3. Knowledge routing
+Ordinary linking follows `Read → Merge → Parse → TryDelete → ComputeLayout → Patch`.
+`FinalizeForWrite` deduplicates and repatches bytecode. `ReleasePreWriteState` frees input readers
+before `Write`. For AOP, check the actual `TransformHybrid` invocation and return value.
 
-| Task | Read first |
-|---|---|
-| Static: constraints | [Component guide](../../../static_core/static_linker/AGENTS.md) |
-| Static: implementation | [linker.cpp](../../../static_core/static_linker/linker.cpp) |
-| Static: dependencies | [Build definition](../../../static_core/static_linker/BUILD.gn) |
-| static_core/static_linker: detailed workflow | [Implementation guide](details/static/static_linker.md) |
-
-## 4. Constraints and boundaries
-
-| Property | Implementation |
-|---|---|
-| CLI target | `ark_link` |
-| Library entry | `Link(conf, output, input)` |
-| Pipeline | Read → Merge → Parse → TryDelete → ComputeLayout → Patch |
-| Write preparation | FinalizeForWrite → ReleasePreWriteState → Write |
-
-Track old-to-new entity mappings, foreign references, partial classes, entry-based stripping, debug data, and index patching. Patch only after layout is known. This scope has no dynamic counterpart. The tool links ABC data, independently of native ELF/Mach-O linking. When `transform-lib` is set, `ark_link` skips the link pipeline and invokes the `TransformHybrid` symbol of the given library instead.
-
-### 4.1 Do not
-
-- Do not mix target APIs, namespaces, build labels, or baselines.
-- Do not hand-edit generated code; update its source specification.
-- Do not suppress diagnostics or bypass checks to make tests pass.
-- Do not perform unrelated refactoring or formatting.
-- Do not report unexecuted validation as passed.
-
-### 4.2 Ask before
-
-- Confirm public API, error-contract, or lifecycle changes before editing.
-- Confirm ABC, opcode, persistent-cache, or trust-boundary changes before editing.
-- Confirm new production dependencies or removal of compatibility logic before editing.
-
-## 5. Build and verification
-
-Read [the environment and validation matrix](validation.md), then the component guide for the selected target. Test multiple input files, foreign references, duplicate and partial classes, entry stripping, debug data, diagnostics, and execution of the merged output. Respect permitted order independence of inputs.
-
-### 5.1 Done definition
-
-- The requested behavior and relevant failure paths are covered.
-- Side-specific validation has passed, or its missing environment and evidence are reported.
-- Output/API compatibility effects are recorded.
-- The diff contains only the intended changes.
-- Component guidance and this topic match the current source.
-
-## 6. Maintenance
-
-Update this topic and the component guide in the same change when structure, features, dependencies, targets, or validation change. Source files take precedence over summaries.
+See the [phase guide and tests](details/static/static_linker.md) for both paths.
+Apply the [shared boundaries](../README.md#4-constraints-and-boundaries) and
+[validation matrix](validation.md). Keep the component guide, routes and affected tests in sync.

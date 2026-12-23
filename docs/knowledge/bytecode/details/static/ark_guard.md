@@ -2,9 +2,6 @@
 
 Paths without a repository prefix in this detailed guide are relative to `ark_guard/`. Read the [component entry guide](../../../../../ark_guard/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/ark_guard`**.
-
 ---
 
 ## What is ArkGuard?
@@ -113,7 +110,7 @@ Key data structures:
 - **Libraries**: **ark_guard_shared** (shared), **ark_guard_static** (static). Sources listed in **ark_guard_sources** (args_parser, ark_guard, configuration/*, name_cache/*, name_mapping/*, obfuscator/*, util/*). Config: **ark_guard_public_config**. Deps: **abckit_wrapper** (shared/static), **libarktsbase**.
 - **Executable**: **ark_guard** — built only when **abckit_enable**; links **ark_guard_static**; **install_enable = false**.
 
-For build environment selection, read [validation](../../validation.md).
+Run at the standalone root containing `ark.py`. Check that the `ark_guard` executable was linked. With `abckit_enable=false` the same label resolves to an empty group. See [validation](../../validation.md) for host prerequisites.
 
 ```bash
 ./ark.py x64.release ark_guard_packages_linux --gn-args="abckit_enable=true"

@@ -2,9 +2,6 @@
 
 Paths without a repository prefix in this detailed guide are relative to `disassembler/`. Read the [component entry guide](../../../../../disassembler/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/disassembler`** (the **dynamic / runtime_core** disassembler).
-
 There is a **separate** disassembler under **`arkcompiler/runtime_core/static_core/disassembler`** (static / ArkTS). That one uses namespace **ark::disasm**, different build targets (**arktsdisassembler**, **arkts_disasm**), adds **DisasmBackedDebugInfoExtractor** and profiling support, and uses libarktsfile/libarktsassembler. Do not confuse the two.
 
 ---
@@ -114,7 +111,7 @@ Generated under **$target_gen_dir** from BUILD.gn/CMake:
   - **arkdisassembler_frontend_static** (static).
 - **Executable**: **ark_disasm** — links to **arkdisassembler_frontend_static**, reads input `.abc`, writes pandasm to a file.
 - **Config**: **arkdisassembler_public_config** defines **PANDA_WITH_ECMASCRIPT**.
-- **Dependencies**: **libarkassembler**, **libpandabase**, **libpandafile**; generated sources from **isa_gen_ark_disam** and **ark_gen_file** targets (type_to_pandasm_type, disasm_plugins_inc, get_language_specific_metadata_inc).
+- **Dependencies**: **libarkassembler**, **libarkbase**, **libarkfile**; generated sources from **isa_gen_ark_disam** and **ark_gen_file** targets (type_to_pandasm_type, disasm_plugins_inc, get_language_specific_metadata_inc).
 - **Plugins**: BUILD.gn iterates **enabled_plugins** and adds plugin disassembler sources from **plugins/<plugin>/subproject_sources.gn** → **srcs_disassembler_path**; plugin YAMLs feed **disasm_plugins.inc** and **get_language_specific_metadata.inc**.
 
 Typical build (from ark root):

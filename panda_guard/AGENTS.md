@@ -1,120 +1,35 @@
-# panda_guard — Agent guide
+# PandaGuard dynamic bytecode obfuscation
 
 > When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
-## 1. Project overview
+PandaGuard operates on a dynamic assembler program. For TypeScript AST transformations follow the external source workflow in the topic.
 
-This component belongs to the **dynamic** bytecode workflow. Read the [topic](../docs/knowledge/bytecode/obfuscation.md) for its responsibility, representations, consumers, and target boundaries.
+Read the [obfuscation topic](../docs/knowledge/bytecode/obfuscation.md), [implementation guide](../docs/knowledge/bytecode/details/dynamic/panda_guard.md)
+and [shared constraints](../docs/knowledge/README.md#4-constraints-and-boundaries).
 
-## 2. Code map
+## Routes and constraints
 
-| Path | Responsibility | Risk |
+| Task or term | Start here | Preserve |
 |---|---|---|
-| [guard_driver.cpp](guard_driver.cpp) | Implementation entry | 🟡 Bytecode behavior |
-| [BUILD.gn](BUILD.gn) | Build targets and dependencies | 🟡 Target configuration |
-| [Detailed guide](../docs/knowledge/bytecode/details/dynamic/panda_guard.md) | Implementation and generated-source map | 🟢 Reference documentation |
+| Trace the CLI and program API | [guard_driver.cpp](guard_driver.cpp), [guard4program.h](guard4program.h) | Check ABC version handling, conversion and final emission. |
+| Parse keep rules and options | [configs/guard_options.cpp](configs/guard_options.cpp), [configs/guard_context.cpp](configs/guard_context.cpp) | Keep reserved names and paths stable. |
+| Debug incremental renaming | [configs/guard_name_cache.cpp](configs/guard_name_cache.cpp), [generator/](generator/) | Distinguish cache input from newly allocated names. |
+| Update references | [obfuscate/program.cpp](obfuscate/program.cpp), [obfuscate/instruction_info.cpp](obfuscate/instruction_info.cpp), [obfuscate/module_record.cpp](obfuscate/module_record.cpp) | Match renamed definitions, imports and uses. |
+| Inspect decorators or properties | [obfuscate/ui_decorator.cpp](obfuscate/ui_decorator.cpp), [obfuscate/property.cpp](obfuscate/property.cpp) | Preserve externally accessed names. |
 
-## 3. Knowledge routing
+## Build and acceptance
 
-### 3.1 Task routing
-
-| Task | Read first |
-|---|---|
-| Trace the main pipeline | [Source or procedure](guard_driver.cpp) |
-| Change entity or instruction handling | [Source or procedure](guard_driver.cpp) |
-| Review API and ownership | [Source or procedure](guard4program.h) |
-| Investigate failure handling | [Source or procedure](guard_driver.cpp) |
-| Inspect dependencies | [Source or procedure](BUILD.gn) |
-| Change build configuration | [Source or procedure](BUILD.gn) |
-| Select regression cases | [Source or procedure](tests/) |
-| Check output compatibility | [Source or procedure](../docs/knowledge/bytecode/obfuscation.md) |
-| Locate generated-source inputs | [Source or procedure](../docs/knowledge/bytecode/details/dynamic/panda_guard.md) |
-| Review target boundaries | [Source or procedure](../docs/knowledge/bytecode/obfuscation.md) |
-
-### 3.2 Path routing
-
-| Changed path | Read first |
-|---|---|
-| `guard_driver.cpp` | [Path](guard_driver.cpp) and [source map](../docs/knowledge/bytecode/details/dynamic/panda_guard.md) |
-| `BUILD.gn` | [Path](BUILD.gn) and [source map](../docs/knowledge/bytecode/details/dynamic/panda_guard.md) |
-| `guard4program.h` | [Path](guard4program.h) and [source map](../docs/knowledge/bytecode/details/dynamic/panda_guard.md) |
-| `guard_driver.h` | [Path](guard_driver.h) and [source map](../docs/knowledge/bytecode/details/dynamic/panda_guard.md) |
-| `tests/` | [Path](tests/) and [source map](../docs/knowledge/bytecode/details/dynamic/panda_guard.md) |
-
-### 3.3 Vocabulary routing
-
-| Term | Meaning and risk | Read first |
-|---|---|---|
-| Program | Dynamic assembler model; retain references | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-| Name cache | Persistent mapping; keep incremental behavior | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-| Keep rule | Reserved name contract; preserve exports | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-| NameMapping | Rename allocation; avoid collisions | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-| AsmEmitter | Bytecode output; preserve execution | [Topic](../docs/knowledge/bytecode/obfuscation.md) |
-
-## 4. Constraints and boundaries
-
-Before editing, state target, task category, documents read, applicable constraints, validation plan, and applicable skill/workflow. Inherit the knowledge index's shared workflow policy; state none if no skill matches.
-
-
-### 4.1 Architecture invariants
-
-1. Preserve ABC layout, opcodes, object layout, thread models, and atomic semantics unless explicitly requested and manually confirmed.
-2. Keep dynamic and static dependencies separated according to the build definitions.
-3. Preserve public API/error contracts and behavior of emitted or accepted bytecode.
-
-### 4.2 Do not
-
-- Do not mix the other target's APIs, fixtures, or build labels.
-- Do not hand-edit generated files.
-- Do not weaken validation, remove diagnostics, or discard failing cases to pass tests.
-- Do not add unrelated refactoring or formatting.
-- Do not claim unexecuted validation passed.
-
-### 4.3 Ask before
-
-- Confirm public API, error-code, permission, or lifecycle changes before editing.
-- Confirm ABC/opcode layouts, persistent formats, and trust-boundary changes before editing.
-- Confirm new production dependencies before adding them.
-- Confirm removal of compatibility logic before editing.
-- Confirm commands that can affect connected devices before running them.
-
-### 4.4 Common pitfalls
-
-- ❌ Borrowing the other target's API or fixture; inspect this component's topic first.
-- ❌ Editing generated output; locate its specification and regeneration workflow.
-- ❌ Changing expected output to hide a failure; trace the behavior and rerun the affected case.
-
-## 5. Build and verification
-
-Build commands run from the OpenHarmony source root, not this component directory. Select a product that supports the target. This command identifies the component GN target; it is not evidence of a successful build:
+From a full OpenHarmony root with a supported product, build the [GN target](BUILD.gn).
 
 ```bash
 ./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/panda_guard:panda_guard
 ```
 
-Read the [build environment matrix](../docs/knowledge/bytecode/validation.md) and [component build/test workflow](../docs/knowledge/bytecode/details/dynamic/panda_guard.md). GN, standalone Ark, and CMake targets are not interchangeable.
+- In full OpenHarmony run [host tests](tests/BUILD.gn) with `//arkcompiler/runtime_core/panda_guard/tests:host_unittest`.
+  The [test aggregate](../BUILD.gn) excludes this suite in standalone mode.
+  Check for [generated cache paths](tests/script/update_test_config_json.py) in test JSON files before committing.
+  Check invalid configuration and version errors.
+- Obfuscate and execute a small module twice using the first run's cache. Compare exports, paths,
+  property references and any requested log or line removal.
 
-| Change | Minimum validation |
-|---|---|
-| Implementation | Compile selected target; run affected behavioral tests |
-| API or configuration | Check callers, target dependencies, and compatibility |
-| Generated behavior | Regenerate from source; inspect drift; run affected tests |
-| Failure handling | Run malformed/invalid inputs; verify status and diagnostics |
-| Ownership or lifecycle | Exercise valid and invalid object/context usage |
-| Build switches | Compare enabled/disabled dependencies and target availability |
-| Test-only change | Run the changed case and adjacent regression |
-| Documentation | Check English, local links, routing, and whitespace |
-
-Test entry: [tests/](tests/).
-
-### 5.1 Done definition
-
-- Requested behavior and error paths are implemented or documented as applicable.
-- Relevant build, tests, and formatting checks ran, or exact limitations are stated.
-- API, configuration, dependency, and output compatibility were assessed.
-- The diff contains no unrelated changes.
-- This guide and linked knowledge are synchronized.
-
-If the build environment is unavailable, do not claim runtime work is complete. Report intended commands, expected outcomes, missing validation, reasons, and alternative review evidence. Never describe unexecuted checks as passed. Fix a failed check and rerun it; do not silently relabel failure as skipped.
-
-Final reports must include changed files, validation commands/results, compatibility effects, unverified items, and remaining risks.
+Use the [validation matrix](../docs/knowledge/bytecode/validation.md) to report what ran and what remains unverified.

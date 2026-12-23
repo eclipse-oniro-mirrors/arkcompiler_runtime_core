@@ -1,67 +1,22 @@
-# abc2program: dynamic and static conversion
+# Reconstruct ABC files as assembler programs
 
-## 1. Project overview
+Choose the implementation from the input format. Reconstruct entities before comparing the text
+emitted by the optional dumper.
 
-This topic describes abc2program within the bytecode toolchain. Read the target-specific component guide before editing.
-
-## 2. Code map
-
-| Target | Directory | Risk |
+| Question | Dynamic | Static |
 |---|---|---|
-| Dynamic | [abc2program](../../../abc2program/) | 🟡 References and output behavior |
-| Static | [static_core/abc2program](../../../static_core/abc2program/) | 🟡 References and output behavior |
+| Where to start | [Component guide](../../../abc2program/AGENTS.md) and [workflow](details/dynamic/abc2program.md) | [Component guide](../../../static_core/abc2program/AGENTS.md) and [workflow](details/static/abc2program.md) |
+| Who owns the whole program? | [CompileAbcFile](../../../abc2program/abc2program_compiler.cpp) returns a compiler-owned pointer. `CompileAbcClass` accepts an explicit program. | The caller supplies a program to [FillProgramData](../../../static_core/abc2program/abc2program_compiler.cpp). |
+| Which context resolves IDs? | [Abc2ProgramEntityContainer](../../../abc2program/common/abc2program_entity_container.h) | [Abc2ProgramKeyData](../../../static_core/abc2program/abc2program_key_data.h) |
+| Where do methods go? | [function_table](../../../abc2program/abc_method_processor.cpp) | [AddToFunctionTable](../../../static_core/assembler/assembly-program.h) selects `functionStaticTable` or `functionInstanceTable`. |
+| GN library and CLI | [abc2program and abc2prog](../../../abc2program/BUILD.gn) | [arkts_abc2program and arkts_abc2prog](../../../static_core/abc2program/BUILD.gn) |
 
-## 3. Knowledge routing
+## Acceptance
 
-| Task | Read first |
-|---|---|
-| Dynamic: constraints | [Component guide](../../../abc2program/AGENTS.md) |
-| Dynamic: implementation | [abc2program_compiler.cpp](../../../abc2program/abc2program_compiler.cpp) |
-| Dynamic: dependencies | [Build definition](../../../abc2program/BUILD.gn) |
-| Static: constraints | [Component guide](../../../static_core/abc2program/AGENTS.md) |
-| Static: implementation | [abc2program_compiler.cpp](../../../static_core/abc2program/abc2program_compiler.cpp) |
-| Static: dependencies | [Build definition](../../../static_core/abc2program/BUILD.gn) |
-| abc2program: detailed workflow | [Implementation guide](details/dynamic/abc2program.md) |
-| static_core/abc2program: detailed workflow | [Implementation guide](details/static/abc2program.md) |
-
-## 4. Constraints and boundaries
-
-| Property | Dynamic | Static |
-|---|---|---|
-| Conversion API | `CompileAbcFile()` | `FillProgramData(program)` |
-| Context | `Abc2ProgramEntityContainer` | `Abc2ProgramKeyData` |
-| Program ownership | Compiler-owned | Caller-provided |
-| Library target | `abc2program` | `arkts_abc2program` |
-| CLI target | `abc2prog` | `arkts_abc2prog` |
-
-Both reconstruct their own assembler Program representation. Text output is a separate dumper operation. Preserve records, functions, literals, annotations, exception regions, references, and debug information. Dynamic consumers include panda_guard and the AbcKit dynamic adapter; the static adapter consumes the static implementation.
-
-### 4.1 Do not
-
-- Do not mix target APIs, namespaces, build labels, or baselines.
-- Do not hand-edit generated code; update its source specification.
-- Do not suppress diagnostics or bypass checks to make tests pass.
-- Do not perform unrelated refactoring or formatting.
-- Do not report unexecuted validation as passed.
-
-### 4.2 Ask before
-
-- Confirm public API, error-contract, or lifecycle changes before editing.
-- Confirm ABC, opcode, persistent-cache, or trust-boundary changes before editing.
-- Confirm new production dependencies or removal of compatibility logic before editing.
-
-## 5. Build and verification
-
-Read [the environment and validation matrix](validation.md), then the component guide for the selected target. Compare reconstructed entities, references, exception tables, and debug information against side-specific expectations. Re-emit and execute representative inputs. Exercise affected panda_guard and AbcKit adapters. The static component has no local tests directory; add scenario coverage rather than citing a nonexistent suite.
-
-### 5.1 Done definition
-
-- The requested behavior and relevant failure paths are covered.
-- Side-specific validation has passed, or its missing environment and evidence are reported.
-- Output/API compatibility effects are recorded.
-- The diff contains only the intended changes.
-- Component guidance and this topic match the current source.
-
-## 6. Maintenance
-
-Update this topic and the component guide in the same change when structure, features, dependencies, targets, or validation change. Source files take precedence over summaries.
+Compare records, signatures, literal tags, annotations, references, exception regions and debug
+positions. Re-emit and execute representative inputs. In the dynamic path check the [host suite](../../../abc2program/tests/BUILD.gn)
+and affected PandaGuard or AbcKit callers. In the static path use the
+[ETS conversion suite](../../../static_core/plugins/ets/tests/abc2program/CMakeLists.txt) with
+`abc2program_tests_gtests` in a native ETS test build with `es2panda`. Add AbcKit coverage for adapter changes.
+Use the [validation matrix](validation.md) and [shared constraints](../README.md#4-constraints-and-boundaries).
+Update the component guides when ownership or test entry points change.

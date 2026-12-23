@@ -2,9 +2,6 @@
 
 Paths without a repository prefix in this detailed guide are relative to `static_core/bytecode_optimizer/`. Read the [component entry guide](../../../../../static_core/bytecode_optimizer/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/static_core/bytecode_optimizer`**.
-
 ---
 
 ## What is bytecode_optimizer (static_core)?
@@ -16,7 +13,7 @@ This is a **different** implementation from **`arkcompiler/runtime_core/bytecode
 Main capabilities:
 
 - **Optimization only**: **OptimizeBytecode(prog, maps, pandafileName, isDynamic, hasMemoryPool)** — iterates non-external methods: bytecode → IR (IrBuilder) → **RunOptimizations** → BytecodeGen → debug info propagation. **RunOptimizations(graph, iface)** is the core pass sequence and is also part of the public API.
-- **Opt levels**: Level 0 = no optimizations. Level 1 = ValNum, Lowering, MoveConstants (dynamic) or Peepholes, Canonicalization, Lowering, MoveConstants, BytecodeOptPeepholes (static). Level 2 = longer pipeline including ConstArrayResolver, BranchElimination, SimplifyStringBuilder, ValNum, IfMerging, Cse, Peepholes, CallDevirtualization, Licm, Lse, Cse, BranchElimination, Canonicalization, Lowering, MoveConstants, BytecodeOptPeepholes (and **CheckResolver** after the level-0 early return). Then Cleanup, RegAccAlloc, RegAlloc, RegEncoder.
+- **Opt levels**: Level 0 returns before CheckResolver. At higher levels the dynamic graph path and static level 1 and 2 paths select different passes. Check the current sequence in [RunOptimizations](../../../../../static_core/bytecode_optimizer/optimize_bytecode.cpp).
 - **Static-specific passes**: **CheckResolver**, **Canonicalization**, **BytecodeOptPeepholes**, **ConstArrayResolver**, **CallDevirtualization**. No constant propagation or module constant analyzer.
 - **Plugin-based codegen and runtime**: Codegen visitors, intrinsics, reg_encoder visitors, and runtime adapter are extended via **plugin_bytecodeopt** sources and generated inc/cpp from plugin YAMLs (**runtime_adapter_inc**, **codegen_visitors_inc**, **codegen_intrinsics_cpp**, **codegen_call_intrinsics_inc**, **get_intrinsic_id_inc**, **reg_encoder_visitors_inc**).
 
@@ -33,8 +30,8 @@ Public entry points are in **optimize_bytecode.h**: **RunOptimizations**, **Opti
    - **RunOptimizations(graph, &irInterface)**:
      - **CheckResolver**; **Cleanup**.
      - If **dynamic**: ValNum, Lowering, MoveConstants. If **opt level 1**: Peepholes, Canonicalization, Lowering, MoveConstants, BytecodeOptPeepholes. If **opt level 2**: ConstArrayResolver, BranchElimination, SimplifyStringBuilder, ValNum, IfMerging, Cse, Peepholes, CallDevirtualization, Licm, Lse, ValNum, Cse, BranchElimination, Canonicalization, Lowering, MoveConstants, BytecodeOptPeepholes (ConstArrayResolver and SimplifyStringBuilder use **iface** where needed).
-     - Cleanup, **RegAccAlloc**, Cleanup, **RegAlloc**, **RegEncoder**.
-   - **BytecodeGen** (with plugin codegen) writes back to **pandasm::Function**; line/column propagation, update regs_num.
+     - Cleanup, **RegAccAlloc**, Cleanup, **RegAlloc**, **RegEncoder**, then **RenumberAnyIcSlots**.
+   - **BytecodeGen** writes to **pandasm::Function**. Check line and column propagation and the final **regsNum**.
 
 3. **Output**: Modified **pandasm::Program** (optimized function bodies), ready to be emitted to `.abc`.
 
@@ -95,13 +92,11 @@ Key data structures:
 - **Libraries**: **libarktsbytecodeopt** (shared), **libarktsbytecodeopt_frontend_static** (static). Sources: **libarkbytecodeopt_sources** (bytecodeopt_peepholes, call_devirtualization, canonicalization, check_resolver, codegen, common, const_array_resolver, optimize_bytecode, reg_acc_alloc, reg_encoder, runtime_adapter) + **plugin_libarkbytecodeopt_sources**. Deps: **bytecodeopt_options_gen_h**, **codegen_call_intrinsics_inc**, **codegen_intrinsics_cpp**, **codegen_visitors_inc**, **get_intrinsic_id_inc**, **isa_gen_arkbytecodeopt_*** (check_width, insn_selection), **reg_encoder_visitors_inc**, **runtime_adapter_inc**, **libarktsassembler**, **libarktscompiler**, **libarktsbase**, **libarktsfile** (+ plugin_bytecodeopt_deps; optional libabckit deps when abckit_enable). Config: **bytecodeopt_public_config** (ENABLE_BYTECODE_OPT when enable_bytecode_optimizer && plugin_enable_bytecode_optimizer).
 - **libarktsbytecodeopt_package** — Optional package that pulls in libarktsbytecodeopt when **enable_static_vm**.
 
-For build environment selection, read [validation](../../validation.md).
-
-Use the component entry guide for its exact GN target and [validation](../../validation.md) for the build root.
+Use the component guide for the GN target and [validation](../../validation.md) for the working directory and test command.
 
 ### Test
 
-- Unit tests under **static_core/bytecode_optimizer/tests/**; run via the project test runner. Some tests depend on generated code or plugin-provided runtime/codegen.
+- Run the [registered suites](../../../../../static_core/bytecode_optimizer/CMakeLists.txt) with `cmake --build <build-dir> --target bytecodeopt_unit_tests_gtests bytecodeopt_peepholes_runtime_tests_gtests`. Check each suite for executed cases. Some tests require plugin-provided runtime or code generation.
 
 ---
 

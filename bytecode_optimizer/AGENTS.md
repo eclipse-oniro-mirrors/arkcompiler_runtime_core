@@ -1,120 +1,33 @@
-# bytecode_optimizer — Agent guide
+# Dynamic bytecode optimization
 
 > When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
-## 1. Project overview
+Use `panda::bytecodeopt` for module analysis and dynamic graph optimization. Compare ABC files built with the same frontend and input options.
 
-This component belongs to the **dynamic** bytecode workflow. Read the [topic](../docs/knowledge/bytecode/bytecode-optimizer.md) for its responsibility, representations, consumers, and target boundaries.
+Read the [bytecode optimizer topic](../docs/knowledge/bytecode/bytecode-optimizer.md), [implementation guide](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md)
+and [shared constraints](../docs/knowledge/README.md#4-constraints-and-boundaries).
 
-## 2. Code map
+## Routes and constraints
 
-| Path | Responsibility | Risk |
+| Task or term | Start here | Preserve |
 |---|---|---|
-| [optimize_bytecode.cpp](optimize_bytecode.cpp) | Implementation entry | 🟡 Bytecode behavior |
-| [BUILD.gn](BUILD.gn) | Build targets and dependencies | 🟡 Target configuration |
-| [Detailed guide](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md) | Implementation and generated-source map | 🟢 Reference documentation |
+| Check entry points and skipped methods | [optimize_bytecode.h](optimize_bytecode.h), [optimize_bytecode.cpp](optimize_bytecode.cpp) | Inspect `AnalysisBytecode`, `SkipFunction` and the selected level. |
+| Trace cross-module constants | [bytecode_analysis_results.h](bytecode_analysis_results.h), [module_constant_analyzer.cpp](module_constant_analyzer.cpp) | Respect the concurrency contract on analysis results. |
+| Check pass ordering | [optimize_bytecode.cpp](optimize_bytecode.cpp), [hole_check_elimination.cpp](hole_check_elimination.cpp), [dynamic_cse.cpp](dynamic_cse.cpp) | Track control flow, exceptions and the compiler branch-elimination flag. |
+| Change instruction encoding | [codegen.cpp](codegen.cpp), [reg_encoder.cpp](reg_encoder.cpp), [templates/](templates/) | Check register limits, generated visitors and branch targets. |
+| Change optimizer settings | [options.yaml](options.yaml), [BUILD.gn](BUILD.gn) | Regenerate options. The shared GN configuration already enables the optimizer. |
 
-## 3. Knowledge routing
+## Build and acceptance
 
-### 3.1 Task routing
-
-| Task | Read first |
-|---|---|
-| Trace the main pipeline | [Source or procedure](optimize_bytecode.cpp) |
-| Change entity or instruction handling | [Source or procedure](optimize_bytecode.cpp) |
-| Review API and ownership | [Source or procedure](bytecode_analysis_results.h) |
-| Investigate failure handling | [Source or procedure](optimize_bytecode.cpp) |
-| Inspect dependencies | [Source or procedure](BUILD.gn) |
-| Change build configuration | [Source or procedure](BUILD.gn) |
-| Select regression cases | [Source or procedure](tests/) |
-| Check output compatibility | [Source or procedure](../docs/knowledge/bytecode/bytecode-optimizer.md) |
-| Locate generated-source inputs | [Source or procedure](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md) |
-| Review target boundaries | [Source or procedure](../docs/knowledge/bytecode/bytecode-optimizer.md) |
-
-### 3.2 Path routing
-
-| Changed path | Read first |
-|---|---|
-| `optimize_bytecode.cpp` | [Path](optimize_bytecode.cpp) and [source map](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md) |
-| `BUILD.gn` | [Path](BUILD.gn) and [source map](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md) |
-| `bytecode_analysis_results.h` | [Path](bytecode_analysis_results.h) and [source map](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md) |
-| `bytecode_encoder.h` | [Path](bytecode_encoder.h) and [source map](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md) |
-| `tests/` | [Path](tests/) and [source map](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md) |
-
-### 3.3 Vocabulary routing
-
-| Term | Meaning and risk | Read first |
-|---|---|---|
-| Graph | Method IR; retain allocator ownership | [Topic](../docs/knowledge/bytecode/bytecode-optimizer.md) |
-| RunOptimizations | Ordered passes; preserve dependencies | [Topic](../docs/knowledge/bytecode/bytecode-optimizer.md) |
-| RegAlloc | Register assignment; retain frame constraints | [Topic](../docs/knowledge/bytecode/bytecode-optimizer.md) |
-| RegEncoder | Instruction/register encoding; preserve bounds | [Topic](../docs/knowledge/bytecode/bytecode-optimizer.md) |
-| Opt level | Pipeline selection; test enabled/disabled paths | [Topic](../docs/knowledge/bytecode/bytecode-optimizer.md) |
-
-## 4. Constraints and boundaries
-
-Before editing, state target, task category, documents read, applicable constraints, validation plan, and applicable skill/workflow. Inherit the knowledge index's shared workflow policy; state none if no skill matches.
-
-
-### 4.1 Architecture invariants
-
-1. Preserve ABC layout, opcodes, object layout, thread models, and atomic semantics unless explicitly requested and manually confirmed.
-2. Keep dynamic and static dependencies separated according to the build definitions.
-3. Preserve public API/error contracts and behavior of emitted or accepted bytecode.
-
-### 4.2 Do not
-
-- Do not mix the other target's APIs, fixtures, or build labels.
-- Do not hand-edit generated files.
-- Do not weaken validation, remove diagnostics, or discard failing cases to pass tests.
-- Do not add unrelated refactoring or formatting.
-- Do not claim unexecuted validation passed.
-
-### 4.3 Ask before
-
-- Confirm public API, error-code, permission, or lifecycle changes before editing.
-- Confirm ABC/opcode layouts, persistent formats, and trust-boundary changes before editing.
-- Confirm new production dependencies before adding them.
-- Confirm removal of compatibility logic before editing.
-- Confirm commands that can affect connected devices before running them.
-
-### 4.4 Common pitfalls
-
-- ❌ Borrowing the other target's API or fixture; inspect this component's topic first.
-- ❌ Editing generated output; locate its specification and regeneration workflow.
-- ❌ Changing expected output to hide a failure; trace the behavior and rerun the affected case.
-
-## 5. Build and verification
-
-Build commands run from the OpenHarmony source root, not this component directory. Select a product that supports the target. This command identifies the component GN target; it is not evidence of a successful build:
+From a full OpenHarmony root with a supported product, build the [GN target](BUILD.gn).
 
 ```bash
 ./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/bytecode_optimizer:libarkbytecodeopt
 ```
 
-Read the [build environment matrix](../docs/knowledge/bytecode/validation.md) and [component build/test workflow](../docs/knowledge/bytecode/details/dynamic/bytecode_optimizer.md). GN, standalone Ark, and CMake targets are not interchangeable.
+- Use `//arkcompiler/runtime_core/bytecode_optimizer/tests:host_unittest` from [tests/BUILD.gn](tests/BUILD.gn).
+  Confirm that `BytecodeOptimizerTestAction` ran.
+- Check optimized and unoptimized execution and compare affected method instructions, exception regions,
+  register use and debug positions. Include skipped methods and boundary cases.
 
-| Change | Minimum validation |
-|---|---|
-| Implementation | Compile selected target; run affected behavioral tests |
-| API or configuration | Check callers, target dependencies, and compatibility |
-| Generated behavior | Regenerate from source; inspect drift; run affected tests |
-| Failure handling | Run malformed/invalid inputs; verify status and diagnostics |
-| Ownership or lifecycle | Exercise valid and invalid object/context usage |
-| Build switches | Compare enabled/disabled dependencies and target availability |
-| Test-only change | Run the changed case and adjacent regression |
-| Documentation | Check English, local links, routing, and whitespace |
-
-Test entry: [tests/](tests/).
-
-### 5.1 Done definition
-
-- Requested behavior and error paths are implemented or documented as applicable.
-- Relevant build, tests, and formatting checks ran, or exact limitations are stated.
-- API, configuration, dependency, and output compatibility were assessed.
-- The diff contains no unrelated changes.
-- This guide and linked knowledge are synchronized.
-
-If the build environment is unavailable, do not claim runtime work is complete. Report intended commands, expected outcomes, missing validation, reasons, and alternative review evidence. Never describe unexecuted checks as passed. Fix a failed check and rerun it; do not silently relabel failure as skipped.
-
-Final reports must include changed files, validation commands/results, compatibility effects, unverified items, and remaining risks.
+Use the [validation matrix](../docs/knowledge/bytecode/validation.md) to report what ran and what remains unverified.

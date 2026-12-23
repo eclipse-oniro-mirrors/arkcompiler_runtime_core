@@ -1,6 +1,6 @@
 # Scoped agent guide inventory
 
-This inventory covers the requested runtime_core bytecode-tool components and their ancestor hubs. Other runtime/compiler/plugin guides are outside this audit. The external ets_frontend/arkguard guide is reference-only and is not modified.
+This inventory lists the three routing guides and twelve component guides for bytecode tools in `runtime_core`. Use the [knowledge index](README.md) to choose a component by task or target.
 
 ## 1. Entry guides
 

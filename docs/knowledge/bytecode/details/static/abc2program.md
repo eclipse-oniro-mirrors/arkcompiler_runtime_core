@@ -2,26 +2,23 @@
 
 Paths without a repository prefix in this detailed guide are relative to `static_core/abc2program/`. Read the [component entry guide](../../../../../static_core/abc2program/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/static_core/abc2program`**.
-
 ---
 
 ## What is abc2program (static_core)?
 
 **abc2program (static_core)** converts **Panda/Ark binary bytecode** (`.abc` files) into an in-memory **`pandasm::Program`** for the **static VM / ArkTS** toolchain. It is used when building or inspecting ABCs in the static runtime context (e.g. ArkTS compiler pipeline, libabckit when enabled).
 
-This is a **different** implementation from **`arkcompiler/runtime_core/abc2program`** (the dynamic / runtime_core abc2program). The two use different namespaces (`ark::abc2program` vs `panda::abc2program`), different key data (Abc2ProgramKeyData vs Abc2ProgramEntityContainer), different build targets (arkts_abc2prog / arkts_abc2program vs abc2prog / abc2program), and different dependencies (libarktsfile, libarktsassembler vs libpandafile, libarkassembler).
+This is a **different** implementation from **`arkcompiler/runtime_core/abc2program`** (the dynamic / runtime_core abc2program). The two use different namespaces (`ark::abc2program` vs `panda::abc2program`), different key data (Abc2ProgramKeyData vs Abc2ProgramEntityContainer), different build targets (arkts_abc2prog / arkts_abc2program vs abc2prog / abc2program), and different dependencies (libarktsfile, libarktsassembler vs libarkfile, libarkassembler).
 
 Main capabilities:
 
-- **ABC → Program**: Opens an `.abc` file and fills a **pandasm::Program** (record_table, function_table, literalarray_table, strings, metadata). The compiler does **not** own the program; the caller passes it in and **FillProgramData(program)** fills it.
-- **File-level processing**: A single **AbcFileProcessor** processes the whole file: **ProcessClasses()** (one **AbcClassProcessor** per class, which fills one record and its fields/methods), **FillLiteralArrays()**, **FillProgramStrings()**, **FillExternalFieldsToRecords()**, **GetLanguageSpecificMetadata()** (plugin-generated).
+- **ABC → Program**: The caller supplies a **pandasm::Program** to **FillProgramData(program)**. The compiler owns the open file and string table.
+- **File-level processing**: A single **AbcFileProcessor** processes the whole file: **ProcessClasses()** (one **AbcClassProcessor** per class, which fills one record and its fields/methods), **FillLiteralArrays()**, **FillMetadata()**, **FillProgramStrings()**, **FillExternalFieldsToRecords()**, **GetLanguageSpecificMetadata()** (plugin-generated).
 - **Key data**: **Abc2ProgramKeyData** holds the file, **AbcStringTable**, and program; **recordNameToId_**, **methodNameToId_**, **externalFieldTable_**; **GetFullRecordNameById**, **GetFullFunctionNameById**, **GetLiteralArrayIdName**, file language. **AbcStringTable** tracks string IDs used and provides **GetStringById** / **GetStringSet** for dump.
 - **Bytecode → pandasm**: Method bytecode is converted via **AbcCodeConverter** (generated from ISA: abc_inst_convert, abc_opcode_convert). Types from **AbcTypeConverter** (generated from libarkfile types.yaml).
 - **Dump**: **PandasmProgramDumper** takes the **panda_file::File** and **AbcStringTable** and dumps the program to an output stream (e.g. for **arkts_abc2prog** CLI).
 
-The **entry point** for the CLI is **`arkts_abc2prog`** (`abc2prog_main.cpp`), which uses **Abc2ProgramDriver** to parse options, **Compile(input_path, program_)** (OpenAbcFile + FillProgramData), and **Dump(output_path)**. The core API is **Abc2ProgramCompiler** (OpenAbcFile, GetAbcFile, GetAbcStringTable, FillProgramData). Built as **arkts_abc2program** (shared) and **arkts_abc2program_static** (static). **Plugin-based**: sources include **abc2program_plugins.inc** and **get_language_specific_metadata.inc** (from plugin YAMLs).
+The **arkts_abc2prog** CLI uses **Abc2ProgramDriver::Compile(inputPath)** and **Dump(outputPath)** for a full dump. The [driver](../../../../../static_core/abc2program/abc2program_driver.cpp) can also select `DumpSkeleton`, `DumpListClasses` or `DumpListMethods`. It passes its program to **Abc2ProgramCompiler::FillProgramData**. GN builds **arkts_abc2program** (shared) and **arkts_abc2program_static** (static). Plugin YAML supplies metadata hooks.
 
 ---
 
@@ -35,7 +32,7 @@ The **entry point** for the CLI is **`arkts_abc2prog`** (`abc2prog_main.cpp`), w
 
 3. **AbcFileProcessor::ProcessFile()**:
    - **ProcessClasses()**: For each class ID, get record language (update keyData file language if needed), create **AbcClassProcessor(recordId, keyData)** — constructor calls **FillProgramData()** which does **FillRecord()** (name, metadata, record data: fields, **FillFunctions()**, source file, annotations), then insert into **program_->recordTable** and **keyData_.GetRecordNameToIdTable()**.
-   - **FillLiteralArrays()**: **AbcLiteralArrayProcessor(file_->GetLiteralArraysId(), keyData)** (fills literalarray_table).
+   - **FillLiteralArrays()** populates **literalarrayTable** via **AbcLiteralArrayProcessor**. **FillMetadata()** follows.
    - **FillProgramStrings()**: **program_->strings = stringTable_->GetStringSet()**.
    - **FillExternalFieldsToRecords()**: Attach external fields from **keyData_.GetExternalFieldTable()** to records.
    - **GetLanguageSpecificMetadata()**: Generated; calls plugin language-specific metadata.
@@ -51,7 +48,7 @@ Key data structures:
 - **Abc2ProgramKeyData**: **file_**, **stringTable_**, **program_**; **recordNameToId_**, **methodNameToId_**, **externalFieldTable_**; **fileLanguage_**; **GetFullRecordNameById**, **GetFullFunctionNameById**, **GetLiteralArrayIdName**.
 - **AbcStringTable**: **file_**, **stingIdSet_** (typo in code: string IDs); **GetStringById**, **AddStringId**, **GetStringSet**, **Dump**.
 - **AbcFileProcessor**: Includes **abc2program_plugins.inc** (plugin-specific members); **ProcessFile** orchestrates classes, literal arrays, strings, external fields, language-specific metadata.
-- **pandasm::Program**: **recordTable**, **functionTable**, **literalarray_table**, **strings**, **lang**.
+- [pandasm::Program](../../../../../static_core/assembler/assembly-program.h) holds **recordTable**, **functionStaticTable**, **functionInstanceTable**, **literalarrayTable**, **strings** and **lang**. **AbcMethodProcessor** calls **AddToFunctionTable** to select the method table by **IsStatic()**.
 
 ---
 
@@ -71,14 +68,14 @@ Key data structures:
 
 ### File and class processing
 
-- **`abc_file_processor.h` / `abc_file_processor.cpp`**: **AbcFileProcessor** — **ProcessFile()** (ProcessClasses, FillLiteralArrays, FillProgramStrings, FillExternalFieldsToRecords, GetLanguageSpecificMetadata); **ProgAnnotations**, **RecordAnnotations**; includes **abc2program_plugins.inc**; **GetRecordLanguage**, annotation/value helpers.
+- **`abc_file_processor.h` / `abc_file_processor.cpp`**: **AbcFileProcessor** — **ProcessFile()** (ProcessClasses, FillLiteralArrays, FillMetadata, FillProgramStrings, FillExternalFieldsToRecords, GetLanguageSpecificMetadata); **ProgAnnotations**, **RecordAnnotations**; includes **abc2program_plugins.inc**; **GetRecordLanguage**, annotation/value helpers.
 - **`abc_file_entity_processor.h` / `abc_file_entity_processor.cpp`**: **AbcFileEntityProcessor** — base with **entityId_**, **keyData_**, **file_**, **stringTable_**, **program_**; **SetEntityAttribute** / **SetEntityAttributeValue** templates.
 - **`abc_class_processor.h` / `abc_class_processor.cpp`**: **AbcClassProcessor** — constructor calls **FillProgramData()**; **FillRecord** (name, metadata, record data: fields, functions, source file, annotations), **FillFields**, **FillFunctions**, **FillRecordSourceFile**, **FillRecordAnnotations**.
 - **`abc_method_processor.h` / `abc_method_processor.cpp`**: **AbcMethodProcessor** — fills **pandasm::Function** and adds to program (constructor likely calls FillProgramData).
 - **`abc_field_processor.h` / `abc_field_processor.cpp`**: **AbcFieldProcessor** — fills field(s) for a record.
 - **`abc_annotation_processor.h` / `abc_annotation_processor.cpp`**: **AbcAnnotationProcessor** — annotation data.
-- **`abc_literal_array_processor.h` / `abc_literal_array_processor.cpp`**: **AbcLiteralArrayProcessor** — fills literalarray_table from file literal arrays.
-- **`abc_file_utils.h` / `abc_file_utils.cpp`**: File/type helpers (e.g. **IsArrayTypeName**).
+- **`abc_literal_array_processor.h` / `abc_literal_array_processor.cpp`**: **AbcLiteralArrayProcessor** — fills literalarrayTable from file literal arrays.
+- **abc_file_utils.h** / **abc_file_utils.cpp** provide **IsSystemTypeName**, **GetFileNameByAbsolutePath** and **GetEntityType**.
 
 ### Code and type conversion (common + generated)
 
@@ -103,13 +100,11 @@ Key data structures:
 - **Executable**: **arkts_abc2prog** — links **arkts_abc2program**; **install_enable = false**.
 - **libarktsabc2program_package**: Optional package that pulls in arkts_abc2program/arkts_abc2program_static when **enable_static_vm**.
 
-For build environment selection, read [validation](../../validation.md).
-
-Use the component entry guide for its exact GN target and [validation](../../validation.md) for the build root.
+Use the component guide for the GN target and [validation](../../validation.md) for the working directory and test command.
 
 ### Test
 
-- Tests for static_core abc2program live under **static_core/plugins/ets/tests/abc2program/** (e.g. **abc2program_test.cpp**, ETS sources). They use the static_core build and **arkts_abc2program** (or static). Run via the project test runner.
+- [ETS conversion tests](../../../../../static_core/plugins/ets/tests/abc2program/CMakeLists.txt) link the CMake library `abc2program`. In a native static test build with ETS and `es2panda`, run `cmake --build <build-dir> --target abc2program_tests_gtests`. `abc2program_gen` generates inputs from the `ets/*.ats` fixtures. Check the matching cases in `abc2program_test.cpp` and include AbcKit scenarios if the adapter is affected.
 
 ---
 

@@ -1,65 +1,33 @@
-# Dynamic structural and static semantic verification
+# Choose the verifier by the question
 
-## 1. Project overview
-
-This topic describes Dynamic structural and static semantic verification within the bytecode toolchain. Read the target-specific component guide before editing.
-
-## 2. Code map
-
-| Target | Directory | Risk |
+| Question | Guide and implementation | Build definition |
 |---|---|---|
-| Dynamic structure | [verifier](../../../verifier/) | 🔴 Verification acceptance boundary |
-| Static semantics | [static_core/verification](../../../static_core/verification/) | 🔴 Verification acceptance boundary |
+| Is a dynamic ABC structurally valid? | [Dynamic guide](../../../verifier/AGENTS.md), [Verifier](../../../verifier/verifier.cpp), [check map](details/dynamic/verifier.md) | [ark_verifier and libarkverifier](../../../verifier/BUILD.gn) |
+| Which structural checks ran on a static ABC? | [Standalone guide](../../../verifier/static_abc_verifier/README.md), [Verify](../../../verifier/static_abc_verifier/src/verifier.cpp) | [Standalone GN](../../../verifier/static_abc_verifier/BUILD.gn) and [CMake](../../../verifier/static_abc_verifier/CMakeLists.txt) |
+| Does a loaded static method satisfy runtime rules? | [Static guide](../../../static_core/verification/AGENTS.md), [public API](../../../static_core/verification/public.h), [Verify](../../../static_core/verification/public.cpp), [method pipeline](details/static/verification.md) | [Source list](../../../static_core/verification/verification.gni) and [runtime inclusion](../../../static_core/runtime/BUILD.gn) |
 
-## 3. Knowledge routing
+## Static structural coverage
 
-| Task | Read first |
-|---|---|
-| Dynamic structure: constraints | [Component guide](../../../verifier/AGENTS.md) |
-| Dynamic structure: implementation | [verifier.cpp](../../../verifier/verifier.cpp) |
-| Dynamic structure: dependencies | [Build definition](../../../verifier/BUILD.gn) |
-| Static semantics: constraints | [Component guide](../../../static_core/verification/AGENTS.md) |
-| Static semantics: implementation | [public.cpp](../../../static_core/verification/public.cpp) |
-| Static semantics: dependencies | [Source list](../../../static_core/verification/verification.gni) · [Runtime inclusion](../../../static_core/runtime/BUILD.gn) |
-| verifier: detailed workflow | [Implementation guide](details/dynamic/verifier.md) |
-| static_core/verification: detailed workflow | [Implementation guide](details/static/verification.md) |
+- **Basic build.** Check the magic, checksum, size, header consistency, indices, region headers and
+  foreign section. The default GN and CMake builds skip version checking. GN controls this separately
+  with `static_abc_verifier_skip_version_check`.
+- **Deep build.** `USE_ARKFILE=ON` in CMake or `static_abc_verifier_use_arkfile=true` in GN adds
+  [deep checks](../../../verifier/static_abc_verifier/src/verifier_deep.cpp) with ArkFile dependencies.
+  When the basic checks succeed, `VerifyClassesDeep`, `VerifyMethodsAndCode` and `VerifyLiteralArraysDeep`
+  run. Check the [conditional test sources](../../../verifier/static_abc_verifier/tests/CMakeLists.txt)
+  and report skipped fixtures.
 
-## 4. Constraints and boundaries
+## Static runtime coverage
 
-| Verifier | Input and responsibility | Evidence |
-|---|---|---|
-| Dynamic main tool | ABC structure, references, instruction bounds | `verifier/verifier.cpp` |
-| Static semantic framework | Loaded Method/Class; resolution, control flow, abstract interpretation | `static_core/verification/public.cpp` |
-| Static standalone structure tool | Static ABC layout and instruction structure | [README](../../../verifier/static_abc_verifier/README.md) |
+The runtime imports `verifier_sources` from `verification.gni`. The separate
+[CLI definition](../../../static_core/verification/verifier/BUILD.gn) builds `verifier_bin` with output
+name `verifier`. Track disabled checks, cached results, language-specific rules and `UNKNOWN` separately.
+For resolution, type, exception-edge or control-flow changes, run the matching
+[framework tests](../../../static_core/verification/CMakeLists.txt) and check which methods were verified.
 
-The standalone static tool is under top-level `verifier/static_abc_verifier`; directory depth does not determine target ownership. Its [implementation](../../../verifier/static_abc_verifier/src/verifier.cpp) does not replace loaded-method type verification. The static framework's [CMake file](../../../static_core/verification/CMakeLists.txt) defines framework tests; its `verifier/BUILD.gn` defines the CLI. Track cached, disabled, skipped, failed, and unknown outcomes explicitly.
+## Acceptance
 
-### 4.1 Do not
-
-- Do not mix target APIs, namespaces, build labels, or baselines.
-- Do not hand-edit generated code; update its source specification.
-- Do not suppress diagnostics or bypass checks to make tests pass.
-- Do not perform unrelated refactoring or formatting.
-- Do not report unexecuted validation as passed.
-
-### 4.2 Ask before
-
-- Confirm public API, error-contract, or lifecycle changes before editing.
-- Confirm ABC, opcode, persistent-cache, or trust-boundary changes before editing.
-- Confirm new production dependencies or removal of compatibility logic before editing.
-
-## 5. Build and verification
-
-Read [the environment and validation matrix](validation.md), then the component guide for the selected target. Accept valid inputs and reject corrupted indices, truncated instructions, and invalid branch targets. Static semantics also require type and resolution failures, exception edges, cache behavior, and disabled modes. A skipped check is not evidence that the input passed that check.
-
-### 5.1 Done definition
-
-- The requested behavior and relevant failure paths are covered.
-- Side-specific validation has passed, or its missing environment and evidence are reported.
-- Output/API compatibility effects are recorded.
-- The diff contains only the intended changes.
-- Component guidance and this topic match the current source.
-
-## 6. Maintenance
-
-Update this topic and the component guide in the same change when structure, features, dependencies, targets, or validation change. Source files take precedence over summaries.
+Use a valid input and one invalid input that reaches the changed check. For an instruction change,
+ensure the intended method check actually executes. Report the failing stage, mode and diagnostic.
+Follow the [shared constraints](../README.md#4-constraints-and-boundaries) and
+[validation matrix](validation.md). Update the affected guide and this topic when coverage changes.

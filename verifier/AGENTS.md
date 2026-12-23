@@ -1,120 +1,34 @@
-# verifier — Agent guide
+# ABC structural verification
 
 > When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
-## 1. Project overview
+The main `ark_verifier` checks dynamic ABC files. The nested `static_abc_verifier/` is an independent static structural checker. For loaded static methods see the [semantic guide](../static_core/verification/AGENTS.md).
 
-This component belongs to the **dynamic** bytecode workflow. Read the [topic](../docs/knowledge/bytecode/verification.md) for its responsibility, representations, consumers, and target boundaries.
+Read the [verification topic](../docs/knowledge/bytecode/verification.md), [implementation guide](../docs/knowledge/bytecode/details/dynamic/verifier.md)
+and [shared constraints](../docs/knowledge/README.md#4-constraints-and-boundaries).
 
-## 2. Code map
+## Routes and constraints
 
-| Path | Responsibility | Risk |
+| Task or term | Start here | Preserve |
 |---|---|---|
-| [verifier.cpp](verifier.cpp) | Implementation entry | 🔴 API or verification boundary |
-| [BUILD.gn](BUILD.gn) | Build targets and dependencies | 🟡 Target configuration |
-| [Detailed guide](../docs/knowledge/bytecode/details/dynamic/verifier.md) | Implementation and generated-source map | 🟢 Reference documentation |
+| Trace dynamic CLI and library errors | [main.cpp](main.cpp), [verify.cpp](verify.cpp), [verifier.h](verifier.h) | Match the entry point and failure status. |
+| Check indices or checksum | [verifier.cpp](verifier.cpp), [verifier_internal.h](verifier_internal.h) | Preserve validation order and reject invalid references. |
+| Check register bounds and IC slots | [verifier_registers.cpp](verifier_registers.cpp), [verifier_ic_slots.cpp](verifier_ic_slots.cpp) | Check frame size, slot ranges and annotations. |
+| Trace literals or module records | [verifier_literals.cpp](verifier_literals.cpp), [verifier_modules.cpp](verifier_modules.cpp) | Validate referenced entities and tags. |
+| Verify static file structure | [static_abc_verifier/README.md](static_abc_verifier/README.md), [static_abc_verifier/src/verifier.cpp](static_abc_verifier/src/verifier.cpp) | Record build mode and whether version checking is enabled. |
+| Investigate static method bodies | [static_abc_verifier/src/verifier_deep.cpp](static_abc_verifier/src/verifier_deep.cpp), [static_abc_verifier/tests/](static_abc_verifier/tests/) | Confirm deep checks were compiled and actually exercised. |
 
-## 3. Knowledge routing
+## Build and acceptance
 
-### 3.1 Task routing
-
-| Task | Read first |
-|---|---|
-| Trace the main pipeline | [Source or procedure](verifier.cpp) |
-| Change entity or instruction handling | [Source or procedure](verifier.cpp) |
-| Review API and ownership | [Source or procedure](verifier.h) |
-| Investigate failure handling | [Source or procedure](verifier.cpp) |
-| Inspect dependencies | [Source or procedure](BUILD.gn) |
-| Change build configuration | [Source or procedure](BUILD.gn) |
-| Select regression cases | [Source or procedure](tests/) |
-| Check output compatibility | [Source or procedure](../docs/knowledge/bytecode/verification.md) |
-| Locate generated-source inputs | [Source or procedure](../docs/knowledge/bytecode/details/dynamic/verifier.md) |
-| Review target boundaries | [Source or procedure](../docs/knowledge/bytecode/verification.md) |
-
-### 3.2 Path routing
-
-| Changed path | Read first |
-|---|---|
-| `verifier.cpp` | [Path](verifier.cpp) and [source map](../docs/knowledge/bytecode/details/dynamic/verifier.md) |
-| `BUILD.gn` | [Path](BUILD.gn) and [source map](../docs/knowledge/bytecode/details/dynamic/verifier.md) |
-| `verifier.h` | [Path](verifier.h) and [source map](../docs/knowledge/bytecode/details/dynamic/verifier.md) |
-| `verifier_internal.h` | [Path](verifier_internal.h) and [source map](../docs/knowledge/bytecode/details/dynamic/verifier.md) |
-| `tests/` | [Path](tests/) and [source map](../docs/knowledge/bytecode/details/dynamic/verifier.md) |
-
-### 3.3 Vocabulary routing
-
-| Term | Meaning and risk | Read first |
-|---|---|---|
-| Structural check | ABC integrity; preserve acceptance contract | [Topic](../docs/knowledge/bytecode/verification.md) |
-| Index | Entity reference; enforce bounds | [Topic](../docs/knowledge/bytecode/verification.md) |
-| Opcode | Instruction encoding; validate target ISA | [Topic](../docs/knowledge/bytecode/verification.md) |
-| Register | Frame reference; enforce valid ranges | [Topic](../docs/knowledge/bytecode/verification.md) |
-| Checksum | File integrity; report invalid data | [Topic](../docs/knowledge/bytecode/verification.md) |
-
-## 4. Constraints and boundaries
-
-Before editing, state target, task category, documents read, applicable constraints, validation plan, and applicable skill/workflow. Inherit the knowledge index's shared workflow policy; state none if no skill matches.
-
-
-### 4.1 Architecture invariants
-
-1. Preserve ABC layout, opcodes, object layout, thread models, and atomic semantics unless explicitly requested and manually confirmed.
-2. Keep dynamic and static dependencies separated according to the build definitions.
-3. Preserve public API/error contracts and behavior of emitted or accepted bytecode.
-
-### 4.2 Do not
-
-- Do not mix the other target's APIs, fixtures, or build labels.
-- Do not hand-edit generated files.
-- Do not weaken validation, remove diagnostics, or discard failing cases to pass tests.
-- Do not add unrelated refactoring or formatting.
-- Do not claim unexecuted validation passed.
-
-### 4.3 Ask before
-
-- Confirm public API, error-code, permission, or lifecycle changes before editing.
-- Confirm ABC/opcode layouts, persistent formats, and trust-boundary changes before editing.
-- Confirm new production dependencies before adding them.
-- Confirm removal of compatibility logic before editing.
-- Confirm commands that can affect connected devices before running them.
-
-### 4.4 Common pitfalls
-
-- ❌ Borrowing the other target's API or fixture; inspect this component's topic first.
-- ❌ Editing generated output; locate its specification and regeneration workflow.
-- ❌ Changing expected output to hide a failure; trace the behavior and rerun the affected case.
-
-## 5. Build and verification
-
-Build commands run from the OpenHarmony source root, not this component directory. Select a product that supports the target. This command identifies the component GN target; it is not evidence of a successful build:
+From a full OpenHarmony root with a supported product, build the [GN target](BUILD.gn).
 
 ```bash
 ./build.sh --product-name rk3568 --build-target arkcompiler/runtime_core/verifier:ark_verifier
 ```
 
-Read the [build environment matrix](../docs/knowledge/bytecode/validation.md) and [component build/test workflow](../docs/knowledge/bytecode/details/dynamic/verifier.md). GN, standalone Ark, and CMake targets are not interchangeable.
+- For dynamic inputs, use [host tests](tests/BUILD.gn) via `//arkcompiler/runtime_core/verifier/tests:host_unittest`.
+  Add a valid case and a rejected case that reaches the changed check.
+- For static structure follow the [separate CMake configuration](static_abc_verifier/CMakeLists.txt).
+  The default basic build omits deep method checks. Verify relevant test counts in the selected mode.
 
-| Change | Minimum validation |
-|---|---|
-| Implementation | Compile selected target; run affected behavioral tests |
-| API or configuration | Check callers, target dependencies, and compatibility |
-| Generated behavior | Regenerate from source; inspect drift; run affected tests |
-| Failure handling | Run malformed/invalid inputs; verify status and diagnostics |
-| Ownership or lifecycle | Exercise valid and invalid object/context usage |
-| Build switches | Compare enabled/disabled dependencies and target availability |
-| Test-only change | Run the changed case and adjacent regression |
-| Documentation | Check English, local links, routing, and whitespace |
-
-Test entry: [tests/](tests/).
-
-### 5.1 Done definition
-
-- Requested behavior and error paths are implemented or documented as applicable.
-- Relevant build, tests, and formatting checks ran, or exact limitations are stated.
-- API, configuration, dependency, and output compatibility were assessed.
-- The diff contains no unrelated changes.
-- This guide and linked knowledge are synchronized.
-
-If the build environment is unavailable, do not claim runtime work is complete. Report intended commands, expected outcomes, missing validation, reasons, and alternative review evidence. Never describe unexecuted checks as passed. Fix a failed check and rerun it; do not silently relabel failure as skipped.
-
-Final reports must include changed files, validation commands/results, compatibility effects, unverified items, and remaining risks.
+Use the [validation matrix](../docs/knowledge/bytecode/validation.md) to report what ran and what remains unverified.

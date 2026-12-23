@@ -2,10 +2,7 @@
 
 Paths without a repository prefix in this detailed guide are relative to `abc2program/`. Read the [component entry guide](../../../../../abc2program/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/abc2program`** (the **dynamic / runtime_core** abc2program).
-
-There is a **separate** abc2program under **`arkcompiler/runtime_core/static_core/abc2program`** (static / ArkTS). That one has different API (e.g. **FillProgramData(program)** vs **CompileAbcFile()**), different key data (**Abc2ProgramKeyData** vs **Abc2ProgramEntityContainer**), different build targets (**arkts_abc2program**, **arkts_abc2prog** vs **abc2program**, **abc2prog**), and different dependencies (libarktsfile, libarktsassembler vs libpandafile, libarkassembler). Do not confuse the two.
+There is a **separate** abc2program under **`arkcompiler/runtime_core/static_core/abc2program`** (static / ArkTS). That one has different API (e.g. **FillProgramData(program)** vs **CompileAbcFile()**), different key data (**Abc2ProgramKeyData** vs **Abc2ProgramEntityContainer**), different build targets (**arkts_abc2program**, **arkts_abc2prog** vs **abc2program**, **abc2prog**), and different dependencies (libarktsfile, libarktsassembler vs libarkfile, libarkassembler). Do not confuse the two.
 
 ---
 
@@ -36,7 +33,7 @@ The **entry point** for the CLI is the **`abc2prog`** executable (`abc2prog_main
 
 3. **AbcClassProcessor::FillProgramData()**:
    - **FillRecord()**: Fill record name (via entity_container.GetFullRecordNameById), skip if array type; set metadata (access flags, language), **FillRecordData()** (metadata, **FillFields()**, source file), then insert into **program_->record_table**.
-   - **FillFunctions()**: For each method in the class, **AbcMethodProcessor**.FillProgramData() → build **pandasm::Function** and add to **program_->function_table** (and function_synonyms as needed).
+   - **FillFunctions()**: For each method in the class, **AbcMethodProcessor**.FillProgramData() → build **pandasm::Function** and add to **program_->function_table**.
    - **FillLiteralArrayTable()**: **FillModuleLiteralArrays()**, **FillUnnestedLiteralArrays()**, **FillNestedLiteralArrays()** using **AbcLiteralArrayProcessor** / **AbcModuleArrayProcessor**; entity_container tracks module/unnested/nested literal array IDs.
 
 4. **Method processing** (**AbcMethodProcessor**): Fill function name (signature), proto (params, return type via **AbcTypeConverter**), kind, metadata, attributes, **FillCodeData()** (via **AbcCodeProcessor**), debug info, annotations. **AbcCodeProcessor** uses **AbcCodeConverter::BytecodeInstructionToPandasmInstruction** (generated from ISA), builds instruction list with labels and catch blocks, and fills local variable table from debug info.
@@ -98,12 +95,10 @@ Key data structures:
 
 ### Build
 
-- **Libraries**: **abc2program** (shared), **abc2program_frontend_static** (static) — all compiler and dump sources plus generated **abc_inst_convert.cpp**, **abc_opcode_convert.cpp**, **abc_type_convert.cpp**, **program_dump_utils.cpp**. Deps: **isa_gen_abc2program_***, **abc_type_convert_cpp**, **libarkassembler** (static or frontend_static), and for static **libpandabase**, **libpandafile**. Config: **abc2program_public_config** (defines **PANDA_WITH_ECMASCRIPT**).
+- **Libraries**: **abc2program** (shared), **abc2program_frontend_static** (static) — all compiler and dump sources plus generated **abc_inst_convert.cpp**, **abc_opcode_convert.cpp**, **abc_type_convert.cpp**, **program_dump_utils.cpp**. Deps: **isa_gen_abc2program_***, **abc_type_convert_cpp**, **libarkassembler_static** or **libarkassembler_frontend_static**, and for the frontend static target **libarkbase_frontend_static**, **libarkfile_frontend_static**. Config: **abc2program_public_config** (defines **PANDA_WITH_ECMASCRIPT**).
 - **Executable**: **abc2prog** — links **abc2program_frontend_static**; **install_enable = false**.
 
-For build environment selection, read [validation](../../validation.md).
-
-Use the component entry guide for its exact GN target and [validation](../../validation.md) for the build root.
+Use the component guide for the GN target and [validation](../../validation.md) for the working directory and test command.
 
 ### Test
 
@@ -140,7 +135,7 @@ Use the component entry guide for its exact GN target and [validation](../../val
 
 - **Do not** edit generated files (**abc_inst_convert.cpp**, **abc_opcode_convert.cpp**, **program_dump_utils.cpp**, **abc_type_convert.cpp**) by hand. Change the `.erb` templates and/or **types.yaml** and regenerate.
 - **Do not** assume **file_** is non-null after **OpenAbcFile**; callers (e.g. panda_guard) check the return value. **CompileAbcFile()** allocates and returns **prog_**; the compiler keeps ownership and deletes it in the destructor — callers that use **CompileAbcFile()** typically **std::move(*compiler.CompileAbcFile())** into their own **pandasm::Program**.
-- **Do not** add a new record or function to **program_** without going through the same **record_table** / **function_table** and (where applicable) **function_synonyms** conventions, or the assembler and other tools may reject or misinterpret the program.
+- **Do not** add a new record or function to **program_** without going through the same **record_table** / **function_table** conventions, or the assembler and other tools may reject or misinterpret the program.
 - **Do not** change the order of literal array processing (module → unnested → nested) or the semantics of **unprocessed_nested_literal_array_id_set_** without updating all processors that depend on it; literal array IDs are resolved and emitted in a specific order.
 - When adding dump output, ensure **PandasmProgramDumper**'s **program_** pointer and **abc_file_path_** are set correctly (e.g. via **Dump(ofs, program)** and **SetAbcFilePath**), and that normalized/debug flags match the test expectations.
 

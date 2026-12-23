@@ -2,9 +2,6 @@
 
 Paths without a repository prefix in this detailed guide are relative to `libabckit/`. Read the [component entry guide](../../../../../libabckit/AGENTS.md) first for current constraints, exact build targets, and validation.
 
-
-This document is the **full working guide** for **`arkcompiler/runtime_core/libabckit`**.
-
 Source-of-truth docs already in repo: **doc/implementation_description.md**, **doc/mini_cookbook.md**, **doc/how_to_build_and_test.md** (and `_zh` variants).
 
 ---
@@ -90,6 +87,8 @@ Patterns: **LIBABCKIT_CLEAR_LAST_ERROR**, **LIBABCKIT_BAD_ARGUMENT(x, ret)**, **
 
 ## Build and test (common commands)
 
+Run these examples from a standalone workspace root containing `ark.py`. The [package group](../../../../../libabckit/BUILD.gn) only pulls in the CLI and both libraries with `abckit_enable=true`. The test group also requires `abckit_enable_tests=true`.
+
 ### Build packages (Linux example)
 
 ```bash
@@ -103,6 +102,8 @@ Patterns: **LIBABCKIT_CLEAR_LAST_ERROR**, **LIBABCKIT_BAD_ARGUMENT(x, ret)**, **
 ```
 
 ### Full self-check (format + tidy + tests)
+
+**Use an isolated workspace for this command.** [self-check.sh](../../../../../libabckit/scripts/self-check.sh) clears and rebuilds `out/x64.debug` and `out/x64.release` by default. It also runs documentation and stress checks. Use `--no-rebuild` only with matching test-enabled outputs already prepared.
 
 ```bash
 ./arkcompiler/runtime_core/libabckit/scripts/self-check.sh --dir="$PWD"
