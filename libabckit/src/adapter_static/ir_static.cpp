@@ -42,6 +42,7 @@
 
 #include <cstdarg>
 #include <cstdint>
+#include <vector>
 
 namespace libabckit {
 
@@ -360,6 +361,65 @@ bool CheckCatchEnv(AbckitBasicBlock *tryFirstBB, AbckitBasicBlock *tryLastBB)
     return true;
 }
 
+static void SetHandlerBlocksPc(AbckitBasicBlock *catchBeginBB, AbckitBasicBlock *catchEndBB, AbckitBasicBlock *tryEndBB)
+{
+    // Codegen orders blocks by guest pc, so a handler block with the default pc (zero) is emitted inside the try range.
+    // Such a block gets the pc of the try end block, so that the whole handler is emitted after the try range.
+    //
+    // A block that is reachable from the start of the function without entering the handler keeps its pc, so that the
+    // normal control flow is not moved into the try range, where the handler would catch its exceptions.
+    std::unordered_set<AbckitBasicBlock *> blocksOutsideHandler;
+    std::queue<AbckitBasicBlock *> outsideToVisit;
+    outsideToVisit.push(GgetStartBasicBlockStatic(catchBeginBB->graph));
+    while (!outsideToVisit.empty()) {
+        AbckitBasicBlock *outsideBB = outsideToVisit.front();
+        outsideToVisit.pop();
+        if (!blocksOutsideHandler.insert(outsideBB).second) {
+            continue;
+        }
+        std::vector<AbckitBasicBlock *> successors;
+        BBvisitSuccBlocksStatic(outsideBB, &successors, [](AbckitBasicBlock *succBasicBlock, void *data) {
+            static_cast<std::vector<AbckitBasicBlock *> *>(data)->push_back(succBasicBlock);
+            return true;
+        });
+        // Do not follow the edges from the try blocks to the handler entry: they are the exception edges, and every
+        // block of the handler would be reached from the start of the function through them.
+        const bool tryBlock = outsideBB->impl->IsTryBegin() || outsideBB->impl->IsTryEnd();
+        for (auto *succBasicBlock : successors) {
+            if (!tryBlock || succBasicBlock != catchBeginBB) {
+                outsideToVisit.push(succBasicBlock);
+            }
+        }
+    }
+
+    std::unordered_set<AbckitBasicBlock *> handlerBlocks;
+    std::queue<AbckitBasicBlock *> handlerToVisit;
+    handlerToVisit.push(catchBeginBB);
+    while (!handlerToVisit.empty()) {
+        AbckitBasicBlock *handlerBB = handlerToVisit.front();
+        handlerToVisit.pop();
+        if (!handlerBlocks.insert(handlerBB).second) {
+            continue;
+        }
+        if (handlerBB->impl->GetGuestPc() == 0U && blocksOutsideHandler.find(handlerBB) == blocksOutsideHandler.end() &&
+            handlerBB->impl->GetGuestPc() < tryEndBB->impl->GetGuestPc()) {
+            handlerBB->impl->SetGuestPc(tryEndBB->impl->GetGuestPc());
+        }
+        if (handlerBB == catchEndBB) {
+            continue;
+        }
+        BBvisitSuccBlocksStatic(handlerBB, &handlerToVisit, [](AbckitBasicBlock *succBasicBlock, void *data) {
+            // Do not leave the handler: skip the blocks that belong to a try region or end the function.
+            const bool outsideHandler = succBasicBlock->impl->IsTry() || succBasicBlock->impl->IsTryBegin() ||
+                                        succBasicBlock->impl->IsTryEnd() || succBasicBlock->impl->IsEndBlock();
+            if (!outsideHandler) {
+                static_cast<std::queue<AbckitBasicBlock *> *>(data)->push(succBasicBlock);
+            }
+            return true;
+        });
+    }
+}
+
 void GinsertTryCatchStatic(AbckitBasicBlock *tryFirstBB, AbckitBasicBlock *tryLastBB, AbckitBasicBlock *catchBeginBB,
                            AbckitBasicBlock *catchEndBB)
 {
@@ -421,6 +481,8 @@ void GinsertTryCatchStatic(AbckitBasicBlock *tryFirstBB, AbckitBasicBlock *tryLa
     BBappendSuccBlockStatic(tryEndBB, tryLastBB);
     BBappendSuccBlockStatic(tryEndBB, catchBeginBB);
     BBappendSuccBlockStatic(catchEndBB, tryLastBB);
+
+    SetHandlerBlocksPc(catchBeginBB, catchEndBB, tryEndBB);
 }
 
 AbckitBasicBlock *GgetStartBasicBlockStatic(AbckitGraph *graph)

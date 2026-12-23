@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2024 Huawei Device Co., Ltd.
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -155,6 +155,43 @@ TEST_F(LibAbcKitDynamicTryCatchTest, TryCatchWrapPositiveTwoBBs)
 
     output = helpers::ExecuteDynamicAbc(OUTPUT_PATH, "insert_try_catch_dynamic_wrapper");
     EXPECT_TRUE(helpers::Match(output, "TRY\nTHROW\nINNER_CATCH_BB1\nINNER_CATCH_BB2\n"));
+}
+
+// Test: test-kind=api, api=GraphApiImpl::gInsertTryCatch, abc-kind=ArkTS1, category=positive, extension=c
+// The handler must be emitted after the try range it belongs to. It calls 'rethrowOnce', which throws an error the
+// first time it is called: the error leaves the inserted try/catch and is caught by the caller of 'bar'. A handler
+// that is emitted inside its own try range would catch this error again, and the handler would run twice.
+TEST_F(LibAbcKitDynamicTryCatchTest, TryCatchWrapPositiveHandlerThrows)
+{
+    auto output = helpers::ExecuteDynamicAbc(INPUT_PATH, "insert_try_catch_dynamic_wrapper");
+    EXPECT_TRUE(helpers::Match(output, "TRY\nTHROW\nOUTER_CATCH\n"));
+
+    helpers::TransformMethod(
+        INPUT_PATH, OUTPUT_PATH, "bar",
+        [](AbckitFile *file, AbckitCoreFunction * /*method*/, AbckitGraph *graph) {
+            AbckitBasicBlock *startBB = g_implG->gGetStartBasicBlock(graph);
+
+            AbckitBasicBlock *tryFirstBB = helpers::BBgetSuccBlocks(startBB).front();
+            AbckitBasicBlock *tryLastBB = g_implG->bbGetTrueBranch(tryFirstBB);
+
+            AbckitBasicBlock *catchFirstBB = g_implG->bbCreateEmpty(graph);
+            auto *rethrowOnce = g_dynG->iCreateTryldglobalbyname(
+                graph, g_implM->createString(file, "rethrowOnce", strlen("rethrowOnce")));
+            ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+            g_implG->bbAddInstBack(catchFirstBB, rethrowOnce);
+            ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+            auto *callArg0 = g_dynG->iCreateCallarg0(graph, rethrowOnce);
+            ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+            g_implG->bbAddInstBack(catchFirstBB, callArg0);
+            ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+
+            g_implG->gInsertTryCatch(tryFirstBB, tryLastBB, catchFirstBB, catchFirstBB);
+            ASSERT_EQ(g_impl->getLastError(), ABCKIT_STATUS_NO_ERROR);
+        },
+        []([[maybe_unused]] AbckitGraph *graph) {});
+
+    output = helpers::ExecuteDynamicAbc(OUTPUT_PATH, "insert_try_catch_dynamic_wrapper");
+    EXPECT_TRUE(helpers::Match(output, "TRY\nTHROW\nINNER_CATCH\nOUTER_CATCH\n"));
 }
 
 // Test: test-kind=internal, abc-kind=ArkTS1, category=internal, extension=c
