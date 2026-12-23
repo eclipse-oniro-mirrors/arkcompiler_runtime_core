@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change.
+> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
 
 Guidance for AI agents working in `static_core/`. This is the routing hub for the whole subtree: it fixes the
 project's shape, terminology, and source-of-truth files, then hands off to the nearest specialized `AGENTS.md`.
@@ -60,6 +60,9 @@ Use the owning subtree's `AGENTS.md` for detailed guidance rather than this hub:
 
 ## Start Here by Task
 
+For bytecode tooling, first read [the knowledge index](../docs/knowledge/README.md) for target ownership, component workflows, and validation.
+The [structural verifier](../verifier/static_abc_verifier/README.md) and [ArkGuard](../ark_guard/AGENTS.md) also work on static ABC.
+
 Do not stop at this hub. Open the nearest specialized guide first:
 
 - Compiler / JIT / OSR / AOT / codegen → `compiler/AGENTS.md`
@@ -68,6 +71,11 @@ Do not stop at this hub. Open the nearest specialized guide first:
 - Profiling / `.ap` profiles → `runtime/jit/AGENTS.md`
 - irtoc / fastpaths / interpreter handlers → `irtoc/AGENTS.md`
 - Tests / checked / URunner / benchmarks → `tests/AGENTS.md`
+- ABC to Program conversion → [abc2program/AGENTS.md](abc2program/AGENTS.md)
+- Disassembly → [disassembler/AGENTS.md](disassembler/AGENTS.md)
+- Bytecode optimization → [bytecode_optimizer/AGENTS.md](bytecode_optimizer/AGENTS.md)
+- Semantic verification → [verification/AGENTS.md](verification/AGENTS.md)
+- Static ABC linking → [static_linker/AGENTS.md](static_linker/AGENTS.md)
 
 ## irtoc Use Policy
 

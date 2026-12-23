@@ -7,7 +7,8 @@ last_updated: 2026-11-25
 
 # Entry of ArkTS runtime for AI-Based tools
 
-> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change.
+> When an agent adds or changes code structure, features, or architectural boundaries in this scope, it MUST update this guide in the same change. Update the affected knowledge topics and routing entries together.
+
 ## 1. Code map
 
 This repository is the runtime implementation of OpenHarmony's ArkCompiler. There are two basic components in the runtime: the dynamic runtime for ArkTS-Dyn, and the static runtime for ArkTS-Sta (see below).
@@ -21,6 +22,8 @@ This AGENTS.md provides guidance to AI coding agents working in this repository.
 | `assembler/`, `disassembler/`, `libpandafile/` | Dynamic bytecode encoding and decoding | Preserve compatibility with existing ABC files. |
 | `arkplatform/`, `platforms/`, `libpandabase/` | VM interfaces and platform support | Check ABI, ownership and platform-specific behavior. |
 | `docs/`, `static_core/docs/` | Architecture references | For static work use the static document when names coincide. |
+
+For bytecode tools outside `static_core/`, check the target before choosing a guide. [AbcKit](libabckit/AGENTS.md) supports both targets. [ArkGuard](ark_guard/AGENTS.md) obfuscates static ABC and the [standalone verifier](verifier/static_abc_verifier/README.md) checks static ABC structure.
 
 ### 1.1 Key Concepts
 
@@ -51,6 +54,8 @@ This AGENTS.md provides guidance to AI coding agents working in this repository.
 ## 2. Knowledge routing
 
 Before planning or editing, classify the task and read the matching documents.
+
+For bytecode tooling, first read [the knowledge index](docs/knowledge/README.md) for dynamic/static/shared ownership, component workflows, and validation.
 
 ### 2.1 Task-based routing
 
@@ -130,6 +135,7 @@ Read the guide for the closest enclosing directory. Paths are relative to the re
 | templates/ | [templates/AGENTS.md](templates/AGENTS.md) |
 | tests/ | [tests/AGENTS.md](tests/AGENTS.md) |
 | verifier/ | [verifier/AGENTS.md](verifier/AGENTS.md) · [verifier/CLAUDE.md](verifier/CLAUDE.md) |
+| verifier/static_abc_verifier/ | [verifier/static_abc_verifier/README.md](verifier/static_abc_verifier/README.md) · [docs/knowledge/bytecode/verification.md](docs/knowledge/bytecode/verification.md) |
 
 ### 2.3 Vocabulary-based routing
 | Term | Risk hint | Read |
