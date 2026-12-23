@@ -362,7 +362,10 @@ void AotBuilder::GenerateSymbols(ElfBuilder<ARCH> &builder)
             name = runtime_->GetMethodFullName(methodCasted, true);
         }
         size_t offset = methodHeaders_[i].codeOffset;
-        builder.template AddSymbol<true>(name, methodHeaders_[i].codeSize, *textSection, [offset, textSection]() {
+        // Record the machine-code size, not the whole slot size: the slot also holds the
+        // 16-byte prefix, alignment padding and the code info, so a slot-sized symbol would
+        // claim a range past the .text end for the last method in the file.
+        builder.template AddSymbol<true>(name, methods_.at(i).GetCode().size(), *textSection, [offset, textSection]() {
             return textSection->GetAddress() + offset + CodeInfo::GetCodeOffset(ARCH);
         });
     }

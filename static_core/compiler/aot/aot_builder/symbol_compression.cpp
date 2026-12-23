@@ -146,10 +146,14 @@ namespace {
 // Size of ELF structures used by the mini debug ELF (always 64-bit layout,
 // regardless of the host: the mini ELF mirrors the target .an layout).
 constexpr size_t ELF64_EHDR_SIZE = 64U;
+// Declared entry size of the (empty) program header table: on-device symbol
+// parsers validate it before they skip the table, so it must stay at
+// sizeof(Elf64_Phdr) even with e_phnum = 0.
 constexpr size_t ELF64_PHDR_SIZE = 56U;
 constexpr size_t ELF64_SHDR_SIZE = 64U;
 constexpr size_t ELF64_SYM_SIZE = 24U;
-constexpr uint16_t ELF_TYPE_EXEC = 2U;
+constexpr uint16_t ELF_TYPE_DYN = 3U;  // gdb uses symbol values with the section-header
+                                       // addresses as-is for this type; no program headers needed
 
 uint16_t MachineOfArch(Arch arch)
 {
@@ -175,7 +179,7 @@ struct MiniDebugEntry {
 
 using MiniSym = std::array<uint8_t, ELF64_SYM_SIZE>;
 
-constexpr uint16_t MINI_ELF_SHN_CODE_RANGE = 4U;
+constexpr uint16_t MINI_ELF_SHN_CODE_RANGE = 1U;
 
 template <typename Container>
 void PutLe(Container &buf, uint64_t value, size_t off, size_t size)
@@ -202,9 +206,12 @@ std::vector<MiniDebugEntry> CollectMiniDebugEntries(std::vector<CompiledMethod> 
         auto methodCasted = reinterpret_cast<RuntimeInterface::MethodPtr>(method);
         // thunk resolves to textSection address + offset at Build() time
         size_t offset = methodHeaders[i].codeOffset;
+        // Record the machine-code size, not the whole slot size: the slot also holds the
+        // 16-byte prefix, alignment padding and the code info, so a slot-sized symbol would
+        // claim a range past the .text end for the last method in the file.
         entries.push_back({runtime->GetMethodFullName(methodCasted, true),
                            textSection->GetAddress() + offset + CodeInfo::GetCodeOffset(ARCH),
-                           methodHeaders[i].codeSize});
+                           methods.at(i).GetCode().size()});
     }
     // Sort by address: symbol lookup tools binary-search the table.
     std::sort(entries.begin(), entries.end(),
@@ -249,79 +256,76 @@ struct MiniDebugNames {
     uint32_t symtab;
     uint32_t strtab;
     uint32_t shstrtab;
+    uint32_t text;
 };
 
 MiniDebugNames BuildMiniDebugShstrtab(std::vector<uint8_t> &shstrtab)
 {
     shstrtab.assign(1, 0x00);
-    return {AddShstr(shstrtab, ".symtab"), AddShstr(shstrtab, ".strtab"), AddShstr(shstrtab, ".shstrtab")};
+    return {AddShstr(shstrtab, ".symtab"), AddShstr(shstrtab, ".strtab"), AddShstr(shstrtab, ".shstrtab"),
+            AddShstr(shstrtab, ".text")};
 }
 
-void EmitMiniDebugHeader(std::vector<uint8_t> &mini, uint64_t offPhdr, uint64_t offShdr, uint64_t codeRangeEnd,
-                         uint16_t machine)
+void EmitMiniDebugHeader(std::vector<uint8_t> &mini, uint64_t offShdr, uint16_t machine)
 {
     const uint64_t fileSize = offShdr + 5U * ELF64_SHDR_SIZE;
     mini.reserve(static_cast<size_t>(fileSize));
     mini.insert(mini.end(), {0x7f, 'E', 'L', 'F', 2U, 1U, 1U, 0U});
     mini.resize(ELF64_EHDR_SIZE, 0U);
-    PutLe(mini, ELF_TYPE_EXEC, 16U, 2U);    // e_type
+    PutLe(mini, ELF_TYPE_DYN, 16U, 2U);     // e_type
     PutLe(mini, machine, 18U, 2U);          // e_machine (target arch!)
     PutLe(mini, 1U, 20U, 4U);               // e_version
-    PutLe(mini, offPhdr, 32U, 8U);          // e_phoff
+    PutLe(mini, 0U, 32U, 8U);               // e_phoff (no program headers)
     PutLe(mini, offShdr, 40U, 8U);          // e_shoff
     PutLe(mini, ELF64_EHDR_SIZE, 52U, 2U);  // e_ehsize
     PutLe(mini, ELF64_PHDR_SIZE, 54U, 2U);  // e_phentsize
-    PutLe(mini, 1U, 56U, 2U);               // e_phnum
+    PutLe(mini, 0U, 56U, 2U);               // e_phnum
     PutLe(mini, ELF64_SHDR_SIZE, 58U, 2U);  // e_shentsize
     PutLe(mini, 5U, 60U, 2U);               // e_shnum
-    PutLe(mini, 3U, 62U, 2U);               // e_shstrndx
-    // One PT_LOAD: the mini ELF's own bytes map at vaddr 0 (p_filesz), and
-    // p_memsz extends BSS-style over the whole outer .an code address range
-    // so symbolization tools can map runtime addresses into this file.
-    constexpr uint32_t MINI_ELF_PT_LOAD = 1U;
-    constexpr uint32_t MINI_ELF_PF_X = 1U;
-    constexpr uint32_t MINI_ELF_PF_R = 4U;
-    mini.resize(static_cast<size_t>(offPhdr + ELF64_PHDR_SIZE), 0U);
-    PutLe(mini, MINI_ELF_PT_LOAD, offPhdr + 0U, 4U);                   // p_type
-    PutLe(mini, MINI_ELF_PF_R | MINI_ELF_PF_X, offPhdr + 4U, 4U);      // p_flags
-    PutLe(mini, 0U, offPhdr + 8U, 8U);                                 // p_offset
-    PutLe(mini, 0U, offPhdr + 16U, 8U);                                // p_vaddr
-    PutLe(mini, 0U, offPhdr + 24U, 8U);                                // p_paddr
-    PutLe(mini, fileSize, offPhdr + 32U, 8U);                          // p_filesz
-    PutLe(mini, std::max(codeRangeEnd, fileSize), offPhdr + 40U, 8U);  // p_memsz (>= p_filesz)
-    PutLe(mini, 0x1000U, offPhdr + 48U, 8U);                           // p_align
+    PutLe(mini, 4U, 62U, 2U);               // e_shstrndx
 }
 
 void EmitMiniDebugSectionHeaders(std::vector<uint8_t> &mini, const std::vector<uint8_t> &strtab,
                                  const std::vector<MiniSym> &symtab, const std::vector<uint8_t> &shstrtab,
                                  uint64_t offSymtab, uint64_t offStrtab, uint64_t offShstrtab, uint64_t offShdr,
-                                 uint64_t codeRangeEnd, const MiniDebugNames &names)
+                                 uint64_t textAddress, uint64_t textSize, const MiniDebugNames &names)
 {
     mini.resize(static_cast<size_t>(offShdr), 0U);
-    auto putShdr = [&mini](uint32_t name, uint32_t type, uint64_t flags, uint64_t off, uint64_t size, uint32_t link,
-                           uint64_t entsize, uint32_t info) {
+    auto putShdr = [&mini](uint32_t name, uint32_t type, uint64_t flags, uint64_t addr, uint64_t off, uint64_t size,
+                           uint32_t link, uint64_t entsize, uint32_t info, uint64_t align) {
         size_t base = mini.size();
         mini.resize(base + ELF64_SHDR_SIZE, 0U);
         PutLe(mini, name, base + 0U, 4U);
         PutLe(mini, type, base + 4U, 4U);
         PutLe(mini, flags, base + 8U, 8U);  // sh_flags
-        PutLe(mini, 0U, base + 16U, 8U);    // sh_addr
+        PutLe(mini, addr, base + 16U, 8U);  // sh_addr
         PutLe(mini, off, base + 24U, 8U);
         PutLe(mini, size, base + 32U, 8U);
         PutLe(mini, link, base + 40U, 4U);
-        PutLe(mini, info, base + 44U, 4U);  // sh_info (see ELF spec for per-type semantics)
-        PutLe(mini, 1U, base + 48U, 8U);    // sh_addralign
+        PutLe(mini, info, base + 44U, 4U);   // sh_info (see ELF spec for per-type semantics)
+        PutLe(mini, align, base + 48U, 8U);  // sh_addralign
         PutLe(mini, entsize, base + 56U, 8U);
     };
-    putShdr(0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U);  // SHN_UNDEF
-    putShdr(names.symtab, 2U, 0U, offSymtab, symtab.size() * ELF64_SYM_SIZE, 2U, ELF64_SYM_SIZE,
-            1U);                                                          // .symtab: sh_info = first non-local symbol
-    putShdr(names.strtab, 3U, 0U, offStrtab, strtab.size(), 0U, 0U, 0U);  // .strtab
-    putShdr(names.shstrtab, 3U, 0U, offShstrtab, shstrtab.size(), 0U, 0U, 0U);  // .shstrtab
+    // The mirrored section comes first: [0] NULL, [1] .text, then strtab/symtab/shstrtab.
+    // Symbols reference the .text mirror via st_shndx = 1 (MINI_ELF_SHN_CODE_RANGE).
+    putShdr(0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U);  // SHN_UNDEF
     constexpr uint32_t MINI_ELF_SHT_NOBITS = 8U;
     constexpr uint64_t MINI_ELF_SHF_ALLOC = 0x2U;
     constexpr uint64_t MINI_ELF_SHF_EXECINSTR = 0x4U;
-    putShdr(0U, MINI_ELF_SHT_NOBITS, MINI_ELF_SHF_ALLOC | MINI_ELF_SHF_EXECINSTR, 0U, codeRangeEnd, 0U, 0U, 0U);
+    constexpr uint64_t MINI_ELF_TEXT_ALIGN = 0x1000U;
+    // The code-range section mirrors the outer .an .text: named `.text`,
+    // SHT_NOBITS (keeps the mini ELF free of code bytes), and sh_addr carries
+    // the outer .text address. The name lets gdb
+    // match the section against the outer file; the mirrored address keeps
+    // the mini symtab's absolute st_values in the outer address space, so gdb
+    // resolves addresses against the mini symbols without shifting them or
+    // double-counting the outer base.
+    putShdr(names.text, MINI_ELF_SHT_NOBITS, MINI_ELF_SHF_ALLOC | MINI_ELF_SHF_EXECINSTR, textAddress, 0U, textSize, 0U,
+            0U, 0U, MINI_ELF_TEXT_ALIGN);
+    putShdr(names.strtab, 3U, 0U, 0U, offStrtab, strtab.size(), 0U, 0U, 0U, 1U);  // .strtab
+    putShdr(names.symtab, 2U, 0U, 0U, offSymtab, symtab.size() * ELF64_SYM_SIZE, 2U, ELF64_SYM_SIZE, 1U,
+            8U);  // .symtab: sh_link = .strtab, sh_info = first non-local symbol
+    putShdr(names.shstrtab, 3U, 0U, 0U, offShstrtab, shstrtab.size(), 0U, 0U, 0U, 1U);  // .shstrtab
 }
 }  // namespace
 
@@ -342,7 +346,8 @@ std::vector<uint8_t> AotBuilder::MakeMiniDebugData(ElfBuilder<ARCH> &builder)
 
     auto entries = CollectMiniDebugEntries<ARCH>(methods_, methodHeaders_, runtime_, builder);
 
-    // Layout: ehdr | phdr(1) | symtab | strtab | shstrtab | shdrs(5)
+    // Layout: ehdr | symtab | strtab | shstrtab | shdrs(5) — no program
+    // headers; the .text section header mirrors the outer .an .text address.
     std::vector<uint8_t> strtab {0x00};
     std::vector<MiniSym> symtab;
     symtab.emplace_back();  // null symbol
@@ -351,24 +356,25 @@ std::vector<uint8_t> AotBuilder::MakeMiniDebugData(ElfBuilder<ARCH> &builder)
     std::vector<uint8_t> shstrtab;
     auto names = BuildMiniDebugShstrtab(shstrtab);
 
-    const uint64_t offPhdr = ELF64_EHDR_SIZE;
-    const uint64_t offSymtab = offPhdr + ELF64_PHDR_SIZE;
+    const uint64_t offSymtab = ELF64_EHDR_SIZE;
     const uint64_t offStrtab = offSymtab + symtab.size() * ELF64_SYM_SIZE;
     const uint64_t offShstrtab = offStrtab + strtab.size();
     const uint64_t offShdr = (offShstrtab + shstrtab.size() + 7U) & ~7ULL;
-    // The code-range section and p_memsz must cover every symbol address;
-    // entries are sorted by value, so the last entry ends highest.
-    const uint64_t codeRangeEnd = entries.empty() ? 0U : entries.back().value + entries.back().size;
+    // Mirror the outer .an .text into the mini section header: its address
+    // and its size (see EmitMiniDebugSectionHeaders).
+    auto *textSection = builder.GetTextSection();
+    const uint64_t textAddress = textSection->GetAddress();
+    const uint64_t textSize = textSection->GetDataSize();
 
     std::vector<uint8_t> mini;
-    EmitMiniDebugHeader(mini, offPhdr, offShdr, codeRangeEnd, MachineOfArch(ARCH));
+    EmitMiniDebugHeader(mini, offShdr, MachineOfArch(ARCH));
     mini.insert(mini.end(), reinterpret_cast<const uint8_t *>(symtab.data()),
                 reinterpret_cast<const uint8_t *>(symtab.data()) + symtab.size() * ELF64_SYM_SIZE);
     mini.insert(mini.end(), strtab.begin(), strtab.end());
     mini.insert(mini.end(), shstrtab.begin(), shstrtab.end());
 
-    EmitMiniDebugSectionHeaders(mini, strtab, symtab, shstrtab, offSymtab, offStrtab, offShstrtab, offShdr,
-                                codeRangeEnd, names);
+    EmitMiniDebugSectionHeaders(mini, strtab, symtab, shstrtab, offSymtab, offStrtab, offShstrtab, offShdr, textAddress,
+                                textSize, names);
 
     auto compressed = CompressMiniDebugData(mini, symtab.size());
     if (compressed.empty()) {

@@ -1179,12 +1179,9 @@ void Paoc::MakeAotData(CompilingContext *ctx, uintptr_t codeAddress)
                               aotBuilder_->GetIntfInlineCacheIndex(),
                               {aotBuilder_->GetGotPlt(), aotBuilder_->GetGotVirtIndexes(), aotBuilder_->GetGotClass(),
                                aotBuilder_->GetGotString()},
-                              {aotBuilder_->GetGotIntfInlineCache(), aotBuilder_->GetGotCommon()}});
-    // Backend-specific stub registries: injected via setters (the LLVM backend
-    // constructs AotData without them and never dereferences them).
-    aotData->SetSharedSlowPathData(slowPathData_);
-    aotData->SetPltData(pltData_);
-
+                              {aotBuilder_->GetGotIntfInlineCache(), aotBuilder_->GetGotCommon()},
+                              slowPathData_,
+                              pltData_});
     ASSERT(aotData != nullptr);
     aotData->SetUseCha(paocOptions_->IsPaocUseCha());
     aotData->SetHasProfileData(ctx->method->GetProfilingData() != nullptr);
