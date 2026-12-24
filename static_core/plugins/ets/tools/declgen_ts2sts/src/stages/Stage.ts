@@ -29,7 +29,7 @@ export interface TransformTargetInfo {
    * affected set. Set when the file is affected for a reason that requires
    * the full pipeline to re-run end-to-end even though the per-stage output
    * hash would otherwise match the previous run — currently: the user-visible
-   * `.d.ets` artifact was deleted/modified, so the file must traverse every
+   * `.d.ats` artifact was deleted/modified, so the file must traverse every
    * transformation stage so the final printed text is well-formed.
    */
   forceFullPipeline?: boolean;

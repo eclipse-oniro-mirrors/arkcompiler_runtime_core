@@ -50,17 +50,24 @@ export function normalizePath(fileName: string): string {
   return path.resolve(fileName).replace(/\\/g, '/');
 }
 
-export function convertToDetsFileName(fileName: string): string {
-  if (fileName.endsWith(Extension.DETS)) {
+/**
+ * Computes the `.d.ats` declaration file name for the given source file name.
+ * The tool reads `.ts`/`.d.ts`/`.ets`/`.d.ets` inputs natively; only the
+ * emitted declaration outputs use the new `.d.ats` suffix.
+ */
+export function convertToDatsFileName(fileName: string): string {
+  if (fileName.endsWith(Extension.DATS)) {
     return fileName;
+  } else if (fileName.endsWith(Extension.DETS)) {
+    return fileName.slice(0, -Extension.DETS.length) + Extension.DATS;
   } else if (fileName.endsWith(Extension.DTS)) {
-    return fileName.slice(0, -Extension.DTS.length) + Extension.DETS;
+    return fileName.slice(0, -Extension.DTS.length) + Extension.DATS;
   } else if (fileName.endsWith(Extension.ETS)) {
-    return fileName.slice(0, -Extension.ETS.length) + Extension.DETS;
+    return fileName.slice(0, -Extension.ETS.length) + Extension.DATS;
   } else if (fileName.endsWith(Extension.TS)) {
-    return fileName.slice(0, -Extension.TS.length) + Extension.DETS;
+    return fileName.slice(0, -Extension.TS.length) + Extension.DATS;
   }
-  return path.basename(fileName) + Extension.DETS;
+  return path.basename(fileName) + Extension.DATS;
 }
 
 export class VirtualFileHost {

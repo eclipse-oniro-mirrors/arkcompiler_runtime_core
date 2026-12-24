@@ -106,7 +106,7 @@ export class Pipeline<Stages extends readonly IStage<unknown, unknown>[]> {
   /**
    * Static-shape checks the pipeline requires:
    *  - `CompileStage` must be the first stage.
-   *  - Each `CacheLoadStage` (which swaps cached `.dets` AST into the Program
+   *  - Each `CacheLoadStage` (which swaps cached `.dats` AST into the Program
    *    via `compiler.updateFile`, leaving the existing `TypeChecker` stale for
    *    those files) must be followed by a `RecheckStage` before any subsequent
    *    stage that queries the type checker. The matching `CacheSaveStage`,

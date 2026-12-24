@@ -1,6 +1,6 @@
-# DECLGEN TOOL FOR `.d.ets` FILES GENERATION
+# DECLGEN TOOL FOR `.d.ats` FILES GENERATION
 
-This tool generates `.d.ets` files with declarations in `ets` for given TypeScript source code files.
+This tool generates `.d.ats` files with declarations in `ats` for given TypeScript source code files.
 
 It
 
@@ -33,7 +33,7 @@ npm run build
 npm run declgen -- -f my_file.ts
 ```
 
-This generates a file `my_file.d.ets` with `ets` declarations for `my_file.ts`.
+This generates a file `my_file.d.ats` with `ats` declarations for `my_file.ts`.
 
 ## Options
 

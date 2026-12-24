@@ -51,8 +51,8 @@ export type CheckerResult = ts.Diagnostic[];
  */
 export interface DeclgenWriteFileMeta {
   /**
-   * sha256 of the exact bytes passed in `content` (i.e. `'use static'` prefix
-   * + printed AST). Equal to the value declgen records in
+   * sha256 of the exact bytes passed in `content` (the printed AST). Equal to
+   * the value declgen records in
    * `manifest.files[*].emittedArtifact.sha256` and to `sha256(fs.readFileSync(artifactPath))`
    * after the callback writes the bytes verbatim.
    */
@@ -62,8 +62,8 @@ export interface DeclgenWriteFileMeta {
 /**
  * Callback signature accepted by {@link DeclgenResult.emit}.
  *
- * Receives the resolved source file name, the final `.d.ets` content (already
- * prefixed with `'use static'`), and per-file metadata. Return `{ artifactPath }`
+ * Receives the resolved source file name, the final `.d.ats` content (the
+ * printed AST), and per-file metadata. Return `{ artifactPath }`
  * to opt in to cache-side artifact tracking (declgen will stat the path + hash
  * the content); return `undefined` to skip recording (e.g. when piping to memory).
  */
@@ -79,7 +79,7 @@ export interface DeclgenResult {
   /** Root files the pipeline considered affected at the end of the run. */
   affectedFiles: ReadonlySet<string>;
   /**
-   * Emit the user-visible `.d.ets` outputs for the affected files of this run.
+   * Emit the user-visible `.d.ats` outputs for the affected files of this run.
    *
    * Safe to call multiple times. Calling it on an obsolete `DeclgenResult`
    * (i.e. after another `run()` has executed on the same `Declgen`) still
@@ -112,7 +112,7 @@ export interface DeclgenOptions {
   incremental?: boolean;
   /**
    * When true (default), the initial affected-analysis stage verifies the
-   * previously-emitted `.d.ets` outputs (recorded by the last emit) are still
+   * previously-emitted `.d.ats` outputs (recorded by the last emit) are still
    * present and unmodified on disk. Files whose output is missing or has
    * different size/mtime+hash are marked affected so they are re-emitted.
    * Disable to skip the extra `stat`/`hash` calls.
@@ -265,7 +265,7 @@ export class Declgen {
    *    `AffectedAnalysisStage` that propagates changes across the import graph.
    *
    * After the pipeline completes, the cache session is committed to disk.
-   * Actual `.d.ets` output files are **not** written here; call
+   * Actual `.d.ats` output files are **not** written here; call
    * {@link DeclgenResult.emit} on the returned object to write them.
    *
    * Safe to call multiple times on the same `Declgen` instance (e.g. in a
@@ -321,7 +321,7 @@ export class Declgen {
    *
    * The files actually written are decided by {@link buildFilesToEmit}, which
    * implements a content-diffing policy: a root file is emitted only when its
-   * freshly-printed `.d.ets` differs from the bytes recorded by the previous
+   * freshly-printed `.d.ats` differs from the bytes recorded by the previous
    * emit (or when it was never emitted). A file that the pipeline marked
    * affected but whose final output is byte-identical to last run is skipped,
    * so the on-disk timestamp is not churned and downstream consumers are not
@@ -437,8 +437,8 @@ export class Declgen {
   }
 
   /**
-   * sha256 of the final `.d.ets` content (the `'use static'` prefix + printed
-   * AST) for a root file as it currently lives in the compiler, matching the
+   * sha256 of the final `.d.ats` content (the printed AST) for a root file as
+   * it currently lives in the compiler, matching the
    * exact bytes the emit writers produce. Returns `undefined` when the source
    * file is unavailable, which callers treat as "changed" so the file emits.
    */

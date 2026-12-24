@@ -17,6 +17,6 @@
 export const CACHE_FORMAT_VERSION = 1;
 
 /** Bump when the cache-hit decision logic changes (uncommon). */
-export const CACHE_LOGIC_VERSION = 1;
+export const CACHE_LOGIC_VERSION = 2;
 
 export { DECLGEN_IMPL_HASH } from './ImplHash.generated';
