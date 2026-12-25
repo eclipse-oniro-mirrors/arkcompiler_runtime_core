@@ -36,10 +36,18 @@ EtsPromise *EtsPromise::Create(EtsExecutionContext *executionCtx)
     auto *klass = PlatformTypes(executionCtx)->corePromise;
     auto hPromise =
         EtsHandle<EtsPromise>(executionCtx, EtsPromise::FromEtsObject(EtsObject::Create(executionCtx, klass)));
-    ASSERT(hPromise.GetPtr() != nullptr);
+    if (UNLIKELY(hPromise.GetPtr() == nullptr)) {
+        return nullptr;
+    }
     auto *mutex = EtsMutex::Create(executionCtx);
+    if (UNLIKELY(mutex == nullptr)) {
+        return nullptr;
+    }
     hPromise->SetMutex(executionCtx, mutex);
     auto *event = EtsEventWithDependencies::Create(executionCtx);
+    if (UNLIKELY(event == nullptr)) {
+        return nullptr;
+    }
     hPromise->SetEvent<CoroutineMode::STACKLESS>(executionCtx, event);
     return hPromise.GetPtr();
 }
