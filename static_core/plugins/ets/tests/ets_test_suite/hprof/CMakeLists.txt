@@ -55,4 +55,4 @@ function(add_ets_hprof_snapshot_test)
 endfunction()
 
 # Running tests via API calls
-add_ets_hprof_snapshot_test(FILE heap_snapshot_test.ets CPP_SOURCE heap_snapshot_test.cpp OPTIONS "")
+add_ets_hprof_snapshot_test(FILE heap_snapshot_test.ats CPP_SOURCE heap_snapshot_test.cpp OPTIONS "")

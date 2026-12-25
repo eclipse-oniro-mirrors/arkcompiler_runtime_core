@@ -1099,7 +1099,7 @@ static const char kTestAbcFile[] = "StaticDumpTest.abc";
 static const char kDumpPath[] = "static_dump_test_output.rawheap";
 #endif
 
-// Expected class definitions from StaticDumpTest.ets.
+// Expected class definitions from StaticDumpTest.ats.
 // Runtime stores only the class's OWN instance fields in CLASS_DUMP.
 struct ExpectedClass {
     std::string simpleName;

@@ -5,7 +5,7 @@ The ArkTS runtime code coverage tools is designed for ArkTS 1.2.
 
 ## 2. Design Objectives
 
-The ArkTS Runtime Coverage Tools is implemented to collect line coverage, branch coverage, and method coverage statistics for `*.ats` files during runtime, generating corresponding coverage reports.
+The ArkTS Runtime Coverage Tools is implemented to collect line coverage, branch coverage, and method coverage statistics for `*.ets` and `*.ats` files during runtime, generating corresponding coverage reports.
 
 ## 3. Working Principle
 

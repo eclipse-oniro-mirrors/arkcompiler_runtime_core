@@ -1,5 +1,7 @@
 # coverage.py Script Usage Instructions:
 
+The tool supports both `.ets` and `.ats` ArkTS source suffixes during the static ArkTS suffix migration.
+
 ## Preconditions
 
 To use this script, you need to have syntax tree files (.json), disassembly files (.pa), and ets source code with the same name in the same directory as the script.
