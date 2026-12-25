@@ -266,8 +266,8 @@ export final class Promise<out T> implements PromiseLike<T> {
 
                 if (onFinallyError != undefined) {
                     promise.rejectImpl(onFinallyError!, false);
-                } else if (onFinallyResult instanceof Promise) {
-                    onFinallyResult.then(
+                } else if (onFinallyResult instanceof PromiseLike) {
+                    Promise.resolve<U>(onFinallyResult as PromiseLike<U>).then(
                         () => {
                             resolveOriginalPromise();
                         },

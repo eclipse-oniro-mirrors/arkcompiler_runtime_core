@@ -191,7 +191,7 @@ void LaunchTimerCallback(EntrypointParams *epParams, TimerEvent *timerEvent)
     }
 
     // NOLINTNEXTLINE(readability-magic-numbers)
-    auto usDelay = epParams->timer.GetDelay() * 1000U;
+    auto usDelay = epParams->timer.GetDelay() * 1000ULL;
     timerEvent->SetExpirationTime(jobMan->GetCurrentTime() + usDelay);
     executionCtx->GetWorker()->PostSchedulingTask(epParams->timer.GetDelay());
 
