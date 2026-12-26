@@ -76,6 +76,12 @@ if (is_llvm_aot) {
 }
 
 _ark_aot_external_deps = [ sdk_libc_secshared_dep ]
+_ark_aot_defines = []
+
+if (enable_hilog && current_toolchain != host_toolchain) {
+  _ark_aot_defines += [ "PANDA_OHOS_USE_INNER_HILOG" ]
+  _ark_aot_external_deps += [ "hilog:libhilog" ]
+}
 
 ohos_executable("ark_aot") {
   if (!ark_standalone_build) {
@@ -92,6 +98,7 @@ ohos_executable("ark_aot") {
   ]
 
   external_deps = _ark_aot_external_deps
+  defines = _ark_aot_defines
 
   install_enable = true
   part_name = ark_part_name

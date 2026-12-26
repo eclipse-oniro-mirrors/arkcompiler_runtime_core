@@ -148,9 +148,9 @@ applicable optimizations. An empty allowlist selects no methods under `default`,
 | `default`, no profile option | Compile using existing selection and optimization behavior |
 | `default`, valid profile | Preserve selection and use the available data for existing PGO optimizations |
 | `default`, profile load failure, no `force` | Report the failure and retain existing best-effort behavior |
-| `default`, profile load failure, `force` | Fail |
+| `default`, profile load failure, `force` | Report the failure, clean up, and exit with code `1` |
 | `profile-guided`, omitted or empty profile path | Reject arguments before creating the runtime |
-| `profile-guided`, missing, invalid or incompatible profile | Fail, even without `force` or with an allowlist |
+| `profile-guided`, missing, invalid or incompatible profile | Report the failure, clean up, and exit with code `1`, even without `force` or with an allowlist |
 | `profile-guided`, valid profile with no selected methods | `P` is empty; only allowlist entries can supplement it |
 
 ```text
